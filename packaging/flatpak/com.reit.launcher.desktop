@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Reit Launcher
+Comment=Fast Minecraft Launcher with Modpacks, Servers, Ree ID & Economy
+Exec=reit-launcher %U
+Icon=com.reit.launcher
+Terminal=false
+Type=Application
+Categories=Game;
+StartupWMClass=reit-launcher
+Keywords=Minecraft;Launcher;Reit;Modpacks;

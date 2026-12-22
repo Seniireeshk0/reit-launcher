@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.reit.launcher</id>
+  <name>Reit Launcher</name>
+  <summary>Fast desktop Minecraft launcher with Ree ID and Horizon support</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Reit Launcher is a cross-platform Minecraft launcher supporting Java Edition, Horizon (Rust), Modrinth/CurseForge modpacks, Ree ID cloud sync, and friend chats.</p>
+  </description>
+  <launchable type="desktop-id">com.reit.launcher.desktop</launchable>
+  <developer id="com.reit.launcher">
+    <name>Sen1ireeshk0</name>
+  </developer>
+  <releases>
+    <release version="1.0.0" date="2026-12-18"/>
+  </releases>
+</component>

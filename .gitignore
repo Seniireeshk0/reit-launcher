@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+release/
+runtime/
+out/
+
+# Private backend & local secrets (NEVER commit)
+cloudflare-worker/
+electron/workerEndpoint.local.json
+auth.txt
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Auxiliary / local tooling
+src-tauri/
+site/
+.taste-skill/
+.impeccable/
+*.log
+.DS_Store
+Thumbs.db

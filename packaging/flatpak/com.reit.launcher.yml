@@ -1,0 +1,42 @@
+app-id: com.reit.launcher
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '24.08'
+command: reit-launcher
+separate-locales: false
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=all
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=com.reit.launcher.*
+modules:
+  - name: reit-launcher
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/reit-launcher /app/bin /app/share/applications /app/share/icons/hicolor/512x512/apps /app/share/metainfo
+      - cp -a linux-unpacked/. /app/reit-launcher/
+      - install -Dm755 reit-flatpak.sh /app/bin/reit-launcher
+      - install -Dm644 com.reit.launcher.desktop /app/share/applications/com.reit.launcher.desktop
+      - install -Dm644 com.reit.launcher.png /app/share/icons/hicolor/512x512/apps/com.reit.launcher.png
+      - install -Dm644 com.reit.launcher.metainfo.xml /app/share/metainfo/com.reit.launcher.metainfo.xml
+    sources:
+      - type: dir
+        path: ../../release/linux-unpacked
+        dest: linux-unpacked
+      - type: file
+        path: reit-flatpak.sh
+      - type: file
+        path: com.reit.launcher.desktop
+      - type: file
+        path: ../../build/icon.png
+        dest-filename: com.reit.launcher.png
+      - type: file
+        path: com.reit.launcher.metainfo.xml

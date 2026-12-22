@@ -1,0 +1,115 @@
+name: Build Cross-Platform Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-main:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            script: npx tsc --noEmit && npm run build:win
+          - os: ubuntu-latest
+            platform: linux
+            script: npx tsc --noEmit && npm run build:linux
+          - os: macos-latest
+            platform: mac
+            script: npx tsc --noEmit && npm run build:mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check Electron backend
+        run: |
+          node -e "const fs=require('fs'),path=require('path'),cp=require('child_process');for(const f of fs.readdirSync('electron'))if(f.endsWith('.cjs'))cp.execFileSync(process.execPath,['--check',path.join('electron',f)],{stdio:'inherit'})"
+
+      - name: Build ${{ matrix.platform }} release
+        run: ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Smoke verify Linux unpacked binary
+        if: matrix.platform == 'linux'
+        run: |
+          npx electron-builder --linux dir
+          xvfb-run -a --server-args="-screen 0 1280x800x24" timeout 15s ./release/linux-unpacked/reit-launcher --no-sandbox --disable-gpu || true
+
+      - name: Upload ${{ matrix.platform }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: reit-launcher-${{ matrix.platform }}
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+            release/*.tar.gz
+            release/*.dmg
+            release/*.zip
+          if-no-files-found: warn
+
+  build-reit-lite-win7:
+    name: Build Reit Lite (Windows 7 SP1+ / Electron 22)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Transform workspace into Reit Lite (Electron 22.3.27 / Chromium 108)
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.name = 'reit-lite'
+          $pkg.description = 'Reit Lite - Legacy Minecraft Launcher for Windows 7 SP1 / 8 / 8.1'
+          $pkg.devDependencies.electron = '22.3.27'
+          $pkg.build.appId = 'com.reit.lite'
+          $pkg.build.productName = 'Reit Lite'
+          $pkg.build.artifactName = 'ReitLite-${version}-${os}-${arch}.${ext}'
+          $pkg | ConvertTo-Json -Depth 12 | Set-Content package.json -Encoding UTF8
+
+          $css = Get-Content src/styles/app.css -Raw
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*32%,\s*transparent\)', 'rgba(139, 92, 246, 0.32)'
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*22%,\s*rgba\(255,\s*255,\s*255,\s*0\.04\)\)', 'rgba(139, 92, 246, 0.22)'
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*45%,\s*transparent\)', 'rgba(139, 92, 246, 0.45)'
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*28%,\s*rgba\(18,\s*18,\s*22,\s*0\.85\)\)', 'rgba(38, 28, 62, 0.90)'
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*44%,\s*rgba\(255,\s*255,\s*255,\s*0\.12\)\)', 'rgba(139, 92, 246, 0.44)'
+          $css = $css -replace 'color-mix\(in srgb,\s*var\(--gift-accent,\s*#8B5CF6\)\s*55%,\s*rgba\(255,\s*255,\s*255,\s*0\.16\)\)', 'rgba(139, 92, 246, 0.55)'
+          Set-Content src/styles/app.css $css -Encoding UTF8
+
+      - name: Install legacy Electron 22 dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build Reit Lite
+        run: npx tsc --noEmit && npx vite build && npx electron-builder --win --ia32 --x64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload Reit Lite artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: reit-lite-win7
+          path: |
+            release/*.exe
+            release/*.zip
+          if-no-files-found: warn
