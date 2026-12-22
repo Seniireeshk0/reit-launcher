@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowLeftRight,
   Ban,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Eye,
@@ -10,14 +14,18 @@ import {
   Gift,
   Image as ImageIcon,
   Lock,
+  Maximize2,
+  MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   Package,
   Phone,
   PhoneOff,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   ShieldAlert,
@@ -25,7 +33,10 @@ import {
   UserPlus,
   Users,
   Video,
-  X
+  VideoOff,
+  X,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -43,6 +54,7 @@ import {
   SavedServer
 } from '../types/launcher';
 import { tr } from '../lib/i18n';
+import { playCallSound, startIncomingRingtone, stopIncomingRingtone, startOutgoingRingback, stopOutgoingRingback } from '../lib/callSounds';
 import { GIFT_CATALOG, formatReeCoins, getGiftById, getGiftDesc, getGiftTitle, resolveGiftsList, sortGiftsForDisplay } from '../lib/reeCoins';
 import {
   getInstanceDir,
@@ -69,6 +81,7 @@ import {
   parseInviteKeyToken,
   sendEncryptedChatMessage,
   sendRelayPacket,
+  setRelayActivityMode,
   verifySignedKeyHello
 } from '../lib/friendsRelay';
 import { CollectiblePatternBg, CollectibleSymbolIcon } from '../components/CollectiblePatternBg';
@@ -95,6 +108,9 @@ interface FriendsViewProps {
     queuedIce: RTCIceCandidateInit[];
   } | null;
   onConsumePendingAcceptCall?: () => void;
+  isViewVisible?: boolean;
+  onCallActiveChange?: (active: boolean) => void;
+  onReturnToFriendsTab?: () => void;
   instances: MinecraftInstance[];
   activeInstance: MinecraftInstance | undefined;
   servers: SavedServer[];
@@ -161,6 +177,108 @@ function isRenderableAvatar(url?: string): boolean {
   );
 }
 
+const CHAT_LINK_RE =
+  /(https?:\/\/[^\s<>"']+|(?<![@\w./-])(?:www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s<>"']*)?|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|ru|ua|uk|io|gg|me|tv|be|co|dev|app|xyz|info|pro|site|online|store|shop|club|fun|su|by|kz|de|fr|pl|eu|gov|edu)(?::\d{2,5})?(?:\/[^\s<>"']*)?))/gi;
+
+function openChatExternalLink(href: string): void {
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+    const safeUrl = parsed.toString();
+    if (window.obsidianAPI?.system?.openExternal) {
+      void window.obsidianAPI.system.openExternal(safeUrl);
+    } else {
+      window.open(safeUrl, '_blank', 'noopener,noreferrer');
+    }
+  } catch {
+    // ignore malformed URL
+  }
+}
+
+function splitTrailingLinkPunctuation(raw: string): { core: string; trail: string } {
+  let core = raw;
+  let trail = '';
+  while (core.length > 0) {
+    const ch = core[core.length - 1];
+    if (ch === '.' || ch === ',' || ch === ';' || ch === ':' || ch === '!' || ch === '?' || ch === '»') {
+      trail = ch + trail;
+      core = core.slice(0, -1);
+      continue;
+    }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      const opener = ch === ')' ? '(' : ch === ']' ? '[' : '{';
+      const opens = core.split(opener).length - 1;
+      const closes = core.split(ch).length - 1;
+      if (closes > opens) {
+        trail = ch + trail;
+        core = core.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return { core, trail };
+}
+
+function renderChatTextWithLinks(text: string, isMine: boolean): React.ReactNode {
+  if (!text) return null;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  CHAT_LINK_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CHAT_LINK_RE.exec(text)) !== null) {
+    const start = match.index;
+    const raw = match[0];
+    if (start > lastIndex) {
+      nodes.push(text.slice(lastIndex, start));
+    }
+    const { core, trail } = splitTrailingLinkPunctuation(raw);
+    const candidateHref = /^https?:\/\//i.test(core) ? core : `https://${core}`;
+    let safeHref = '';
+    try {
+      const parsed = new URL(candidateHref);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        safeHref = parsed.toString();
+      }
+    } catch {
+      safeHref = '';
+    }
+    if (safeHref && core) {
+      nodes.push(
+        <a
+          key={`lnk-${start}`}
+          href={safeHref}
+          title={safeHref}
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openChatExternalLink(safeHref);
+          }}
+          style={{
+            color: isMine ? '#c7ff4d' : 'var(--lime)',
+            textDecoration: 'underline',
+            textUnderlineOffset: '2px',
+            cursor: 'pointer',
+            overflowWrap: 'anywhere',
+            wordBreak: 'break-word'
+          }}
+        >
+          {core}
+        </a>
+      );
+      if (trail) nodes.push(trail);
+    } else {
+      nodes.push(raw);
+    }
+    lastIndex = start + raw.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : text;
+}
+
 const PeerAvatar: React.FC<{
   username: string;
   displayName?: string;
@@ -206,6 +324,53 @@ const PeerAvatar: React.FC<{
   );
 };
 
+function formatCallDuration(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+const CallVideoStream: React.FC<{
+  stream: MediaStream | null;
+  streamKey?: number | string;
+  fit?: 'contain' | 'cover';
+  mirror?: boolean;
+  style?: React.CSSProperties;
+}> = ({ stream, streamKey, fit = 'cover', mirror = false, style }) => {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    if (stream) {
+      void el.play().catch(() => {});
+    }
+  }, [stream, streamKey]);
+
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      muted
+      playsInline
+      style={{
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        objectFit: fit,
+        background: '#050508',
+        ...(mirror ? { transform: 'scaleX(-1)' } : {}),
+        ...style
+      }}
+    />
+  );
+};
+
 export const FriendsView: React.FC<FriendsViewProps> = ({
   reeId,
   friends,
@@ -216,6 +381,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   onRegisterRtcSignalHandler,
   pendingAcceptCall,
   onConsumePendingAcceptCall,
+  isViewVisible = true,
+  onCallActiveChange,
+  onReturnToFriendsTab,
   instances,
   activeInstance,
   servers,
@@ -311,8 +479,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   // Encrypted WebRTC audio/video call state
   const [callState, setCallState] = useState<'idle' | 'calling' | 'ringing' | 'connected'>('idle');
-  const [callVideo, setCallVideo] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
+  const [camEnabled, setCamEnabled] = useState(false);
+  const [remoteHasVideo, setRemoteHasVideo] = useState(false);
+  const [remoteCamEnabled, setRemoteCamEnabled] = useState<boolean | null>(null);
+  const [remoteMicMuted, setRemoteMicMuted] = useState(false);
+  const [remoteMediaTick, setRemoteMediaTick] = useState(0);
+  const [localMediaTick, setLocalMediaTick] = useState(0);
+  const [callDurationSec, setCallDurationSec] = useState(0);
+  const [callExpanded, setCallExpanded] = useState(false);
+  const [focusedStream, setFocusedStream] = useState<'remote' | 'local'>('remote');
+  const [videoFillMode, setVideoFillMode] = useState<'contain' | 'cover'>('contain');
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [incomingOffer, setIncomingOffer] = useState<{
     from: string;
     sdp: RTCSessionDescriptionInit;
@@ -326,16 +504,22 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pendingRemoteIceRef = useRef<RTCIceCandidateInit[]>([]);
   const activeCallIdRef = useRef<string>('');
+  const callAcceptSoundPlayedRef = useRef(false);
   const handledCallIdsRef = useRef<Set<string>>(new Set());
   const callPeerRef = useRef<{ username: string; displayName?: string; avatarUrl?: string } | null>(null);
   const callPairCtxRef = useRef<E2eePairContext | null>(null);
   const callStateRef = useRef<'idle' | 'calling' | 'ringing' | 'connected'>('idle');
   callStateRef.current = callState;
+  const camEnabledRef = useRef(false);
+  camEnabledRef.current = camEnabled;
+  const micMutedRef = useRef(false);
+  micMutedRef.current = micMuted;
+  const fullscreenStageRef = useRef<HTMLDivElement | null>(null);
+  const onCallActiveChangeRef = useRef(onCallActiveChange);
+  onCallActiveChangeRef.current = onCallActiveChange;
   const friendsRef = useRef(visibleFriends);
   friendsRef.current = visibleFriends;
   const syncedProfilesAtRef = useRef<Record<string, number>>({});
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const disconnectTimerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -346,6 +530,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   myUsernameRef.current = myUsername;
   const myKeysRef = useRef<E2eeKeyBundle | null>(null);
   const [scrolledUp, setScrolledUp] = useState(false);
+  const [lightboxMsgId, setLightboxMsgId] = useState<string | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const outgoingIceQueueRef = useRef<RTCIceCandidateInit[]>([]);
+  const outgoingIceTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -428,6 +616,78 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     return [...raw].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
   }, [friendMessages, selectedPeer]);
 
+  const threadImages = useMemo(
+    () => currentThread.filter((m) => m.kind === 'image' && isSafeRasterDataUrl(m.imageDataUrl)),
+    [currentThread]
+  );
+
+  const activeLightboxIdx = useMemo(
+    () => (lightboxMsgId ? threadImages.findIndex((m) => m.id === lightboxMsgId) : -1),
+    [lightboxMsgId, threadImages]
+  );
+
+  useEffect(() => {
+    if (activeLightboxIdx < 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxMsgId(null);
+        setLightboxZoom(1);
+      } else if (e.key === 'ArrowLeft' && threadImages.length > 1) {
+        const nextIdx = (activeLightboxIdx - 1 + threadImages.length) % threadImages.length;
+        setLightboxMsgId(threadImages[nextIdx].id);
+        setLightboxZoom(1);
+      } else if (e.key === 'ArrowRight' && threadImages.length > 1) {
+        const nextIdx = (activeLightboxIdx + 1) % threadImages.length;
+        setLightboxMsgId(threadImages[nextIdx].id);
+        setLightboxZoom(1);
+      } else if (e.key === '+' || e.key === '=') {
+        setLightboxZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100));
+      } else if (e.key === '-') {
+        setLightboxZoom((z) => Math.max(1, Math.round((z - 0.25) * 100) / 100));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeLightboxIdx, threadImages]);
+
+  const handleCopyLightboxImage = async (dataUrl: string) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('load failed'));
+        img.src = dataUrl;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no ctx');
+      ctx.drawImage(img, 0, 0);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('no blob');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast.success(tr(lang, { ru: 'Картинка скопирована', uk: 'Картинку скопійовано', en: 'Image copied' }));
+    } catch {
+      toast.error(tr(lang, { ru: 'Не удалось скопировать картинку', uk: 'Не вдалося скопіювати картинку', en: 'Failed to copy image' }));
+    }
+  };
+
+  const handleDownloadLightboxImage = (dataUrl: string, msgId: string) => {
+    try {
+      const ext = dataUrl.startsWith('data:image/jpeg') ? 'jpg' : dataUrl.startsWith('data:image/webp') ? 'webp' : dataUrl.startsWith('data:image/gif') ? 'gif' : 'png';
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `reit-image-${msgId}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      toast.error(tr(lang, { ru: 'Не удалось сохранить картинку', uk: 'Не вдалося зберегти картинку', en: 'Failed to save image' }));
+    }
+  };
+
   useEffect(() => {
     myKeysRef.current = myKeys;
   }, [myKeys]);
@@ -464,7 +724,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     }
   }, [currentThread, selectedPeer, myUsername]);
 
-  const cleanupCall = () => {
+  const playAcceptedOnce = () => {
+    if (callAcceptSoundPlayedRef.current) return;
+    callAcceptSoundPlayedRef.current = true;
+    playCallSound('accepted');
+  };
+
+  const cleanupCall = (opts?: { playEndSound?: boolean }) => {
+    const wasInCall = callStateRef.current !== 'idle' || Boolean(activeCallIdRef.current);
+    callAcceptSoundPlayedRef.current = false;
     if (disconnectTimerRef.current !== null) {
       window.clearTimeout(disconnectTimerRef.current);
       disconnectTimerRef.current = null;
@@ -487,23 +755,106 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       for (const track of remoteStreamRef.current.getTracks()) track.stop();
       remoteStreamRef.current = null;
     }
+    if (outgoingIceTimerRef.current !== null) {
+      window.clearTimeout(outgoingIceTimerRef.current);
+      outgoingIceTimerRef.current = null;
+    }
+    outgoingIceQueueRef.current = [];
     pendingRemoteIceRef.current = [];
     activeCallIdRef.current = '';
     callPeerRef.current = null;
     callPairCtxRef.current = null;
-    if (localVideoRef.current) localVideoRef.current.srcObject = null;
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
+    if (document.fullscreenElement && fullscreenStageRef.current && document.fullscreenElement === fullscreenStageRef.current) {
+      void document.exitFullscreen().catch(() => {});
+    }
     setLocalStreamState(null);
     setRemoteStreamState(null);
     setMicMuted(false);
-    setCallVideo(false);
+    setCamEnabled(false);
+    setRemoteHasVideo(false);
+    setRemoteCamEnabled(null);
+    setRemoteMicMuted(false);
+    setCallDurationSec(0);
+    setCallExpanded(false);
+    setFocusedStream('remote');
     setCallState('idle');
     setIncomingOffer(null);
+    if (opts?.playEndSound && wasInCall) {
+      playCallSound('ended');
+    }
   };
 
   useEffect(() => {
+    onCallActiveChangeRef.current?.(callState !== 'idle');
+  }, [callState]);
+
+  useEffect(() => {
+    if (callState === 'calling' || Boolean(incomingOffer)) {
+      setRelayActivityMode('call_handshake');
+    } else {
+      setRelayActivityMode(isViewVisible ? 'chat_active' : 'idle');
+    }
+  }, [callState, Boolean(incomingOffer), isViewVisible]);
+
+  useEffect(() => {
+    if (callState === 'calling' && !incomingOffer) {
+      startOutgoingRingback();
+    } else {
+      stopOutgoingRingback();
+    }
     return () => {
+      stopOutgoingRingback();
+    };
+  }, [callState, Boolean(incomingOffer)]);
+
+  useEffect(() => {
+    if (incomingOffer) {
+      startIncomingRingtone();
+    } else {
+      stopIncomingRingtone();
+    }
+    return () => {
+      stopIncomingRingtone();
+    };
+  }, [Boolean(incomingOffer)]);
+
+  useEffect(() => {
+    if (callState !== 'connected') {
+      setCallDurationSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCallDurationSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [callState]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsNativeFullscreen(Boolean(fullscreenStageRef.current && document.fullscreenElement === fullscreenStageRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (!callExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (document.fullscreenElement && fullscreenStageRef.current && document.fullscreenElement === fullscreenStageRef.current) {
+          void document.exitFullscreen().catch(() => {});
+        }
+        setCallExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [callExpanded]);
+
+  useEffect(() => {
+    return () => {
+      onCallActiveChangeRef.current?.(false);
       const activeCid = activeCallIdRef.current;
       const targetCtx = callPairCtxRef.current;
       const u = myUsernameRef.current;
@@ -522,24 +873,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     };
   }, []);
 
-  // Bind streams AFTER React mounts the <audio>/<video> tags so audio & video never drop on connect
-  useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStreamState;
-      if (localStreamState) void localVideoRef.current.play().catch(() => {});
-    }
-  }, [localStreamState, callState, incomingOffer, callVideo]);
-
+  // Bind audio sink persistently across tabs and view changes
   useEffect(() => {
     if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = remoteStreamState;
+      if (remoteAudioRef.current.srcObject !== remoteStreamState) {
+        remoteAudioRef.current.srcObject = remoteStreamState;
+      }
       if (remoteStreamState) void remoteAudioRef.current.play().catch(() => {});
     }
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamState;
-      if (remoteStreamState) void remoteVideoRef.current.play().catch(() => {});
-    }
-  }, [remoteStreamState, callState, incomingOffer, callVideo]);
+  }, [remoteStreamState, remoteMediaTick, callState]);
 
   const flushPendingRemoteIce = async (pc: RTCPeerConnection) => {
     if (!pc.remoteDescription || pendingRemoteIceRef.current.length === 0) return;
@@ -669,23 +1011,60 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit));
             await flushPendingRemoteIce(pcRef.current);
             setCallState('connected');
+            playAcceptedOnce();
           } catch {
             // ignore mismatched answer
           }
         }
-      } else if (payload.kind === 'reit_rtc_ice' && payload.candidate) {
-        const cand = payload.candidate as RTCIceCandidateInit;
-        if (pcRef.current && pcRef.current.remoteDescription) {
-          await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-        } else {
-          pendingRemoteIceRef.current.push(cand);
+      } else if (payload.kind === 'reit_rtc_reoffer' && payload.sdp) {
+        if (pcRef.current) {
+          try {
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit));
+            await flushPendingRemoteIce(pcRef.current);
+            const answer = await pcRef.current.createAnswer();
+            await pcRef.current.setLocalDescription(answer);
+            await sendEncryptedSignal(
+              { kind: 'reit_rtc_reanswer', callId: activeCallIdRef.current, sdp: pcRef.current.localDescription || answer },
+              callPairCtxRef.current
+            );
+          } catch {
+            // ignore mismatched reoffer
+          }
+        }
+      } else if (payload.kind === 'reit_rtc_reanswer' && payload.sdp) {
+        if (pcRef.current) {
+          try {
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload.sdp as RTCSessionDescriptionInit));
+            await flushPendingRemoteIce(pcRef.current);
+          } catch {
+            // ignore mismatched reanswer
+          }
+        }
+      } else if (payload.kind === 'reit_rtc_media') {
+        if (typeof payload.camEnabled === 'boolean') {
+          setRemoteCamEnabled(payload.camEnabled);
+        }
+        if (typeof payload.micMuted === 'boolean') {
+          setRemoteMicMuted(payload.micMuted);
+        }
+      } else if (payload.kind === 'reit_rtc_ice' && (payload.candidate || Array.isArray(payload.candidates))) {
+        const list: RTCIceCandidateInit[] = Array.isArray(payload.candidates)
+          ? (payload.candidates as RTCIceCandidateInit[])
+          : [payload.candidate as RTCIceCandidateInit];
+        for (const cand of list) {
+          if (!cand) continue;
+          if (pcRef.current && pcRef.current.remoteDescription) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          } else {
+            pendingRemoteIceRef.current.push(cand);
+          }
         }
       } else if (payload.kind === 'reit_rtc_bye') {
         if (sigCallId) {
           if (handledCallIdsRef.current.size > 120) handledCallIdsRef.current.clear();
           handledCallIdsRef.current.add(sigCallId);
         }
-        cleanupCall();
+        cleanupCall({ playEndSound: true });
       }
     };
     onRegisterRtcSignalHandler(handler);
@@ -1410,16 +1789,24 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     }
     if (wantVideo) {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-        return { stream: s, actualVideo: true };
+        const s = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+        });
+        return { stream: s, actualVideo: s.getVideoTracks().length > 0 };
       } catch {
-        // Fallback cleanly to audio-only if camera is absent or busy
         try {
-          const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          toast.info(tr(lang, { ru: 'Камера не найдена — переключено на голосовой звонок', uk: 'Камеру не знайдено — голосовий дзвінок', en: 'Camera unavailable — switched to voice call' }));
-          return { stream: s, actualVideo: false };
+          const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          return { stream: s, actualVideo: s.getVideoTracks().length > 0 };
         } catch {
-          return { stream: null, actualVideo: false };
+          // Fallback cleanly to audio-only if camera is absent or busy
+          try {
+            const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            toast.info(tr(lang, { ru: 'Камера не найдена — переключено на голосовой звонок', uk: 'Камеру не знайдено — голосовий дзвінок', en: 'Camera unavailable — switched to voice call' }));
+            return { stream: s, actualVideo: false };
+          } catch {
+            return { stream: null, actualVideo: false };
+          }
         }
       }
     }
@@ -1431,31 +1818,66 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
     }
   };
 
+  const refreshRemoteVideoPresence = (stream: MediaStream | null) => {
+    const alive = Boolean(stream && stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted));
+    setRemoteHasVideo(alive);
+  };
+
   const attachPeerHandlers = (pc: RTCPeerConnection, callId: string, targetCtx?: E2eePairContext | null) => {
     pc.ontrack = (ev) => {
-      if (ev.streams[0]) {
-        remoteStreamRef.current = ev.streams[0];
-        setRemoteStreamState(ev.streams[0]);
-      } else {
-        const merged = remoteStreamRef.current || new MediaStream();
-        if (!merged.getTracks().some((t) => t.id === ev.track.id)) {
-          merged.addTrack(ev.track);
-        }
-        const nextStream = new MediaStream(merged.getTracks());
-        remoteStreamRef.current = nextStream;
-        setRemoteStreamState(nextStream);
+      const prevTracks = remoteStreamRef.current ? remoteStreamRef.current.getTracks() : [];
+      const incomingTracks = ev.streams[0] ? ev.streams[0].getTracks() : [ev.track];
+      const byId = new Map<string, MediaStreamTrack>();
+      for (const t of [...prevTracks, ...incomingTracks]) {
+        if (t && t.readyState !== 'ended') byId.set(t.id, t);
       }
+      if (ev.track && ev.track.readyState !== 'ended') byId.set(ev.track.id, ev.track);
+      const nextStream = new MediaStream(Array.from(byId.values()));
+      remoteStreamRef.current = nextStream;
+      setRemoteStreamState(nextStream);
+      setRemoteMediaTick((v) => v + 1);
+      refreshRemoteVideoPresence(nextStream);
+      const track = ev.track;
+      if (track && track.kind === 'video') {
+        track.onunmute = () => {
+          if (remoteStreamRef.current) {
+            setRemoteMediaTick((v) => v + 1);
+            refreshRemoteVideoPresence(remoteStreamRef.current);
+          }
+        };
+        track.onmute = () => {
+          if (remoteStreamRef.current) refreshRemoteVideoPresence(remoteStreamRef.current);
+        };
+        track.onended = () => {
+          if (remoteStreamRef.current) refreshRemoteVideoPresence(remoteStreamRef.current);
+        };
+      }
+    };
+    const flushOutgoingIce = () => {
+      if (outgoingIceTimerRef.current !== null) {
+        window.clearTimeout(outgoingIceTimerRef.current);
+        outgoingIceTimerRef.current = null;
+      }
+      if (outgoingIceQueueRef.current.length === 0) return;
+      const batch = outgoingIceQueueRef.current.splice(0, outgoingIceQueueRef.current.length);
+      void sendEncryptedSignal(
+        {
+          kind: 'reit_rtc_ice',
+          callId,
+          candidates: batch
+        },
+        callPairCtxRef.current || targetCtx
+      );
     };
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
-        void sendEncryptedSignal(
-          {
-            kind: 'reit_rtc_ice',
-            callId,
-            candidate: typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate
-          },
-          callPairCtxRef.current || targetCtx
-        );
+        const jsonCand = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate;
+        outgoingIceQueueRef.current.push(jsonCand);
+        if (outgoingIceTimerRef.current === null) {
+          outgoingIceTimerRef.current = window.setTimeout(flushOutgoingIce, 250);
+        }
+      } else {
+        flushOutgoingIce();
       }
     };
     pc.onconnectionstatechange = () => {
@@ -1466,18 +1888,28 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
           disconnectTimerRef.current = null;
         }
         setCallState('connected');
+        playAcceptedOnce();
+        void sendEncryptedSignal(
+          {
+            kind: 'reit_rtc_media',
+            callId,
+            camEnabled: camEnabledRef.current,
+            micMuted: micMutedRef.current
+          },
+          callPairCtxRef.current || targetCtx
+        );
       } else if (pc.connectionState === 'disconnected') {
         if (disconnectTimerRef.current !== null) window.clearTimeout(disconnectTimerRef.current);
         disconnectTimerRef.current = window.setTimeout(() => {
           disconnectTimerRef.current = null;
           if (pcRef.current === pc && activeCallIdRef.current === callId && pc.connectionState === 'disconnected') {
             toast.warning(tr(lang, { ru: 'Связь звонка потеряна (таймаут)', uk: 'Звʼязок дзвінка втрачено', en: 'Call connection timed out' }));
-            cleanupCall();
+            cleanupCall({ playEndSound: true });
           }
         }, 8000);
       } else if (pc.connectionState === 'failed') {
         toast.warning(tr(lang, { ru: 'Соединение звонка разорвано (P2P NAT/сеть)', uk: 'Зʼєднання дзвінка розірвано', en: 'Call connection failed' }));
-        cleanupCall();
+        cleanupCall({ playEndSound: true });
       } else if (pc.connectionState === 'closed') {
         cleanupCall();
       }
@@ -1486,10 +1918,94 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const toggleCallMute = () => {
     const stream = localStreamRef.current;
-    if (!stream) return;
     const nextMuted = !micMuted;
-    for (const t of stream.getAudioTracks()) t.enabled = !nextMuted;
+    if (stream) {
+      for (const t of stream.getAudioTracks()) t.enabled = !nextMuted;
+    }
     setMicMuted(nextMuted);
+    if (activeCallIdRef.current && callPairCtxRef.current) {
+      void sendEncryptedSignal(
+        { kind: 'reit_rtc_media', callId: activeCallIdRef.current, camEnabled: camEnabledRef.current, micMuted: nextMuted },
+        callPairCtxRef.current
+      );
+    }
+  };
+
+  const toggleCallCamera = async () => {
+    const pc = pcRef.current;
+    const callId = activeCallIdRef.current;
+    const targetCtx = callPairCtxRef.current;
+    if (!pc || !callId) return;
+
+    const curStream = localStreamRef.current;
+    const liveVideoTracks = curStream ? curStream.getVideoTracks().filter((t) => t.readyState === 'live') : [];
+    if (liveVideoTracks.length > 0) {
+      const nextCam = !camEnabled;
+      for (const t of liveVideoTracks) t.enabled = nextCam;
+      setCamEnabled(nextCam);
+      setLocalMediaTick((v) => v + 1);
+      if (targetCtx) {
+        void sendEncryptedSignal(
+          { kind: 'reit_rtc_media', callId, camEnabled: nextCam, micMuted: micMutedRef.current },
+          targetCtx
+        );
+      }
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast.warning(tr(lang, { ru: 'Камера недоступна в этом окне', uk: 'Камера недоступна', en: 'Camera unavailable' }));
+      return;
+    }
+    try {
+      let camStream: MediaStream;
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+        });
+      } catch {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      }
+      const videoTrack = camStream.getVideoTracks()[0];
+      if (!videoTrack || activeCallIdRef.current !== callId || pcRef.current !== pc) {
+        for (const t of camStream.getTracks()) t.stop();
+        return;
+      }
+      const existingTracks = curStream ? curStream.getTracks().filter((t) => t.readyState !== 'ended' && t.kind !== 'video') : [];
+      const nextLocal = new MediaStream([...existingTracks, videoTrack]);
+      localStreamRef.current = nextLocal;
+      setLocalStreamState(nextLocal);
+      setLocalMediaTick((v) => v + 1);
+
+      const videoTransceiver = pc.getTransceivers().find((tr) => tr.receiver.track?.kind === 'video' || tr.sender.track?.kind === 'video');
+      if (videoTransceiver) {
+        await videoTransceiver.sender.replaceTrack(videoTrack);
+        if (videoTransceiver.direction === 'recvonly' || videoTransceiver.direction === 'inactive') {
+          videoTransceiver.direction = 'sendrecv';
+        }
+      } else {
+        pc.addTrack(videoTrack, nextLocal);
+      }
+      const reoffer = await pc.createOffer();
+      await pc.setLocalDescription(reoffer);
+      setCamEnabled(true);
+      if (targetCtx) {
+        await sendEncryptedSignal({ kind: 'reit_rtc_reoffer', callId, sdp: pc.localDescription || reoffer }, targetCtx);
+        void sendEncryptedSignal({ kind: 'reit_rtc_media', callId, camEnabled: true, micMuted: micMutedRef.current }, targetCtx);
+      }
+    } catch {
+      toast.error(tr(lang, { ru: 'Не удалось включить камеру', uk: 'Не вдалося увімкнути камеру', en: 'Failed to enable camera' }));
+    }
+  };
+
+  const toggleNativeFullscreen = () => {
+    const el = fullscreenStageRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().catch(() => {});
+    }
   };
 
   const startWebRtcCall = async (withVideo: boolean) => {
@@ -1498,6 +2014,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       return;
     }
     cleanupCall();
+    onCallActiveChangeRef.current?.(true);
     const callId = `call-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     activeCallIdRef.current = callId;
     const targetCtx = pairCtx;
@@ -1516,20 +2033,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       }
       localStreamRef.current = stream;
       setLocalStreamState(stream);
+      setLocalMediaTick((v) => v + 1);
       const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
       pcRef.current = pc;
       attachPeerHandlers(pc, callId, targetCtx);
+      const hasAudioTrack = Boolean(stream && stream.getAudioTracks().length > 0);
+      const hasVideoTrack = Boolean(stream && stream.getVideoTracks().length > 0);
       if (stream) {
         for (const track of stream.getTracks()) pc.addTrack(track, stream);
-      } else {
+      }
+      if (!hasAudioTrack) {
         pc.addTransceiver('audio', { direction: 'recvonly' });
-        if (withVideo) pc.addTransceiver('video', { direction: 'recvonly' });
+      }
+      if (withVideo && !hasVideoTrack) {
+        pc.addTransceiver('video', { direction: 'recvonly' });
       }
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      setCallVideo(actualVideo);
+      setCamEnabled(actualVideo);
+      setFocusedStream('remote');
       setCallState('calling');
-      await sendEncryptedSignal({ kind: 'reit_rtc_offer', callId, sdp: pc.localDescription || offer, video: actualVideo }, targetCtx);
+      await sendEncryptedSignal({ kind: 'reit_rtc_offer', callId, sdp: pc.localDescription || offer, video: withVideo || actualVideo }, targetCtx);
     } catch {
       toast.error(tr(lang, { ru: 'Не удалось запустить WebRTC-звонок', uk: 'Не вдалося запустити дзвінок', en: 'Failed to start WebRTC call' }));
       cleanupCall();
@@ -1548,6 +2072,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       ? [...explicitOffer.queuedIce, ...pendingRemoteIceRef.current]
       : [...pendingRemoteIceRef.current];
     cleanupCall();
+    onCallActiveChangeRef.current?.(true);
     pendingRemoteIceRef.current = preBufferedIce;
     activeCallIdRef.current = callId;
     callPairCtxRef.current = targetCtx;
@@ -1563,6 +2088,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       }
       localStreamRef.current = stream;
       setLocalStreamState(stream);
+      setLocalMediaTick((v) => v + 1);
       const pc = new RTCPeerConnection({ iceServers: RTC_ICE_SERVERS });
       pcRef.current = pc;
       attachPeerHandlers(pc, callId, targetCtx);
@@ -1570,16 +2096,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         for (const track of stream.getTracks()) pc.addTrack(track, stream);
       } else {
         pc.addTransceiver('audio', { direction: 'recvonly' });
-        if (offerSnap.video) pc.addTransceiver('video', { direction: 'recvonly' });
       }
       await pc.setRemoteDescription(new RTCSessionDescription(offerSnap.sdp));
       await flushPendingRemoteIce(pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-      setCallVideo(actualVideo || offerSnap.video);
+      setCamEnabled(actualVideo);
+      setFocusedStream('remote');
       setIncomingOffer(null);
       setCallState((prev) => (prev === 'connected' ? prev : 'calling'));
       await sendEncryptedSignal({ kind: 'reit_rtc_answer', callId, sdp: pc.localDescription || answer }, targetCtx);
+      playAcceptedOnce();
+      void sendEncryptedSignal({ kind: 'reit_rtc_media', callId, camEnabled: actualVideo, micMuted: false }, targetCtx);
     } catch {
       toast.error(tr(lang, { ru: 'Ошибка при принятии звонка', uk: 'Помилка під час прийняття дзвінка', en: 'Failed to answer call' }));
       cleanupCall();
@@ -1596,7 +2124,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   const hangupCall = () => {
     const targetCtx = callPairCtxRef.current || pairCtx;
     const activeCid = activeCallIdRef.current;
-    cleanupCall();
+    cleanupCall({ playEndSound: true });
     if (targetCtx && activeCid) {
       void sendEncryptedSignal({ kind: 'reit_rtc_bye', callId: activeCid }, targetCtx);
     }
@@ -1976,29 +2504,105 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                       </div>
                     </>
                   ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <PeerAvatar
-                          username={callPeerRef.current?.username || activePeerObj.username}
-                          displayName={callPeerRef.current?.displayName || activePeerObj.displayName}
-                          avatarUrl={callPeerRef.current?.avatarUrl || activePeerObj.avatarUrl}
-                          size={28}
-                        />
-                        <span className="spec-chip lime">{callState === 'connected' ? 'В звонке' : 'Защищённый вызов…'}</span>
-                        <video ref={remoteVideoRef} autoPlay muted playsInline style={{ width: callVideo ? 160 : 0, height: callVideo ? 90 : 0, borderRadius: 8, background: '#000', display: callVideo ? 'block' : 'none' }} />
-                        <video ref={localVideoRef} autoPlay muted playsInline style={{ width: callVideo ? 96 : 0, height: callVideo ? 56 : 0, borderRadius: 6, background: '#000', display: callVideo ? 'block' : 'none' }} />
-                      </div>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button type="button" className="btn btn-secondary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={toggleCallMute}>
-                          {micMuted ? <MicOff size={13} /> : <Mic size={13} />}
-                          <span>{micMuted ? 'Вкл. микро' : 'Выкл. микро'}</span>
-                        </button>
-                        <button type="button" className="btn btn-danger-outline" style={{ height: 28, fontSize: 12 }} onClick={hangupCall}>
-                          <PhoneOff size={13} />
-                          <span>Завершить</span>
-                        </button>
-                      </div>
-                    </div>
+                    (() => {
+                      const peerInfo = callPeerRef.current || activePeerObj;
+                      const showRemoteVid = remoteHasVideo && remoteCamEnabled !== false && Boolean(remoteStreamState);
+                      const showLocalVid = camEnabled && Boolean(localStreamState);
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <PeerAvatar
+                              username={peerInfo.username}
+                              displayName={peerInfo.displayName}
+                              avatarUrl={peerInfo.avatarUrl}
+                              size={28}
+                            />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <span style={{ fontSize: 12.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <span>{peerInfo.displayName || peerInfo.username}</span>
+                                <span className="spec-chip lime tabular" style={{ fontSize: 10.5, padding: '1px 7px' }}>
+                                  {callState === 'connected' ? formatCallDuration(callDurationSec) : tr(lang, { ru: 'Вызов…', uk: 'Виклик…', en: 'Calling…' })}
+                                </span>
+                                {remoteMicMuted && (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--negative)' }} title={tr(lang, { ru: 'Микрофон друга выключен', uk: 'Мікрофон друга вимкнено', en: 'Peer mic muted' })}>
+                                    <MicOff size={12} />
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            {showRemoteVid && (
+                              <button
+                                type="button"
+                                onClick={() => { setFocusedStream('remote'); setCallExpanded(true); }}
+                                title={tr(lang, { ru: 'Открыть камеру на весь экран', uk: 'Відкрити камеру на весь екран', en: 'Open camera fullscreen' })}
+                                style={{
+                                  position: 'relative',
+                                  width: 148,
+                                  height: 84,
+                                  padding: 0,
+                                  border: '1px solid rgba(138, 206, 0, 0.45)',
+                                  borderRadius: 10,
+                                  overflow: 'hidden',
+                                  background: '#050508',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <CallVideoStream stream={remoteStreamState} streamKey={remoteMediaTick} fit="cover" />
+                                <span style={{ position: 'absolute', bottom: 4, right: 4, padding: '2px 5px', borderRadius: 5, background: 'rgba(0,0,0,0.65)', color: '#fff', display: 'inline-flex', alignItems: 'center' }}>
+                                  <Maximize2 size={10} />
+                                </span>
+                              </button>
+                            )}
+                            {showLocalVid && (
+                              <button
+                                type="button"
+                                onClick={() => { setFocusedStream('local'); setCallExpanded(true); }}
+                                title={tr(lang, { ru: 'Открыть свою камеру на весь экран', uk: 'Відкрити свою камеру на весь екран', en: 'Open your camera fullscreen' })}
+                                style={{
+                                  position: 'relative',
+                                  width: 96,
+                                  height: 54,
+                                  padding: 0,
+                                  border: '1px solid rgba(255, 255, 255, 0.18)',
+                                  borderRadius: 8,
+                                  overflow: 'hidden',
+                                  background: '#050508',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <CallVideoStream stream={localStreamState} streamKey={localMediaTick} fit="cover" mirror />
+                              </button>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" className="btn btn-secondary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={toggleCallMute}>
+                              {micMuted ? <MicOff size={13} /> : <Mic size={13} />}
+                              <span>{micMuted ? tr(lang, { ru: 'Вкл. микро', uk: 'Увімк. мікро', en: 'Unmute' }) : tr(lang, { ru: 'Микро', uk: 'Мікро', en: 'Mute' })}</span>
+                            </button>
+                            <button type="button" className="btn btn-secondary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} onClick={() => void toggleCallCamera()}>
+                              {camEnabled ? <Video size={13} style={{ color: 'var(--lime)' }} /> : <VideoOff size={13} />}
+                              <span>{camEnabled ? tr(lang, { ru: 'Выкл. камеру', uk: 'Вимк. камеру', en: 'Cam off' }) : tr(lang, { ru: 'Камера', uk: 'Камера', en: 'Cam on' })}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                              onClick={() => {
+                                setFocusedStream(showRemoteVid ? 'remote' : showLocalVid ? 'local' : 'remote');
+                                setCallExpanded(true);
+                              }}
+                              title={tr(lang, { ru: 'На весь экран', uk: 'На весь екран', en: 'Fullscreen' })}
+                            >
+                              <Maximize2 size={13} />
+                            </button>
+                            <button type="button" className="btn btn-danger-outline" style={{ height: 28, fontSize: 12 }} onClick={hangupCall}>
+                              <PhoneOff size={13} />
+                              <span>{tr(lang, { ru: 'Завершить', uk: 'Завершити', en: 'Hang up' })}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()
                   )}
                 </div>
               )}
@@ -2248,12 +2852,51 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                               wordBreak: 'break-word'
                             }}
                           >
-                            {msg.text}
+                            {renderChatTextWithLinks(msg.text || '', isMine)}
                           </div>
                         )}
 
                         {msg.kind === 'image' && isSafeRasterDataUrl(msg.imageDataUrl) && (
-                          <img src={msg.imageDataUrl} alt="Shared" style={{ maxWidth: 280, maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLightboxZoom(1);
+                              setLightboxMsgId(msg.id);
+                            }}
+                            title={tr(lang, { ru: 'Открыть картинку', uk: 'Відкрити картинку', en: 'Open image' })}
+                            style={{
+                              position: 'relative',
+                              padding: 0,
+                              border: '1px solid rgba(255,255,255,0.1)',
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              background: '#050508',
+                              cursor: 'zoom-in',
+                              display: 'block',
+                              maxWidth: 300
+                            }}
+                          >
+                            <img
+                              src={msg.imageDataUrl}
+                              alt="Shared"
+                              style={{ display: 'block', maxWidth: 300, maxHeight: 260, width: '100%', height: 'auto', objectFit: 'contain' }}
+                            />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                right: 6,
+                                bottom: 6,
+                                padding: '3px 6px',
+                                borderRadius: 6,
+                                background: 'rgba(0,0,0,0.62)',
+                                color: '#fff',
+                                display: 'inline-flex',
+                                alignItems: 'center'
+                              }}
+                            >
+                              <ZoomIn size={12} />
+                            </span>
+                          </button>
                         )}
 
                         {(msg.kind === 'modpack' || msg.kind === 'invite') && msg.modpack && (
@@ -3034,8 +3677,730 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         );
       })()}
 
-      {/* Persistent call audio sink so switching selected peer never drops audio */}
-      <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+      {/* Persistent call audio sink & cross-tab overlays in body portal so switching tabs never interrupts audio/video */}
+      {createPortal(
+        <>
+          <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} />
+
+          {/* Floating mini-call PiP when user leaves Friends tab (e.g. goes to Admin) */}
+          {(callState === 'calling' || callState === 'connected') && !isViewVisible && !callExpanded && (() => {
+            const peerInfo = callPeerRef.current || { username: selectedPeer || 'Ree ID' };
+            const showRemoteVid = remoteHasVideo && remoteCamEnabled !== false && Boolean(remoteStreamState);
+            const showLocalVid = camEnabled && Boolean(localStreamState);
+            const hasAnyVid = showRemoteVid || showLocalVid;
+            return (
+              <div
+                style={{
+                  position: 'fixed',
+                  right: 18,
+                  bottom: 18,
+                  width: 296,
+                  zIndex: 940,
+                  background: '#0c0c10',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  borderRadius: 14,
+                  overflow: 'hidden',
+                  boxShadow: '0 18px 46px rgba(0, 0, 0, 0.68)'
+                }}
+              >
+                <div style={{ height: 3, background: 'linear-gradient(90deg, #8ace00, #892cdc)' }} />
+                {hasAnyVid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusedStream(showRemoteVid ? 'remote' : 'local');
+                      setCallExpanded(true);
+                    }}
+                    title={tr(lang, { ru: 'Открыть на весь экран', uk: 'Відкрити на весь екран', en: 'Open fullscreen' })}
+                    style={{
+                      position: 'relative',
+                      width: '100%',
+                      aspectRatio: '16 / 9',
+                      padding: 0,
+                      border: 'none',
+                      background: '#050508',
+                      cursor: 'pointer',
+                      display: 'block'
+                    }}
+                  >
+                    {showRemoteVid ? (
+                      <CallVideoStream stream={remoteStreamState} streamKey={remoteMediaTick} fit="cover" />
+                    ) : (
+                      <CallVideoStream stream={localStreamState} streamKey={localMediaTick} fit="cover" mirror />
+                    )}
+                    {showRemoteVid && showLocalVid && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          right: 8,
+                          bottom: 8,
+                          width: 78,
+                          height: 44,
+                          borderRadius: 6,
+                          overflow: 'hidden',
+                          border: '1px solid rgba(255,255,255,0.28)',
+                          background: '#050508'
+                        }}
+                      >
+                        <CallVideoStream stream={localStreamState} streamKey={localMediaTick} fit="cover" mirror />
+                      </div>
+                    )}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        right: 8,
+                        padding: '4px 6px',
+                        borderRadius: 6,
+                        background: 'rgba(0,0,0,0.62)',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center'
+                      }}
+                    >
+                      <Maximize2 size={12} />
+                    </span>
+                  </button>
+                )}
+                <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <PeerAvatar username={peerInfo.username} displayName={peerInfo.displayName} avatarUrl={peerInfo.avatarUrl} size={30} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#f4f4f7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {peerInfo.displayName || peerInfo.username}
+                        </div>
+                        <div className="tabular" style={{ fontSize: 11, color: '#8ace00' }}>
+                          {callState === 'connected' ? formatCallDuration(callDurationSec) : tr(lang, { ru: 'Соединение…', uk: 'Зʼєднання…', en: 'Calling…' })}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ width: 28, height: 28, padding: 0 }}
+                        onClick={() => {
+                          setFocusedStream(showRemoteVid ? 'remote' : showLocalVid ? 'local' : 'remote');
+                          setCallExpanded(true);
+                        }}
+                        title={tr(lang, { ru: 'На весь экран', uk: 'На весь екран', en: 'Fullscreen' })}
+                      >
+                        <Maximize2 size={13} />
+                      </button>
+                      {onReturnToFriendsTab && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{ width: 28, height: 28, padding: 0 }}
+                          onClick={onReturnToFriendsTab}
+                          title={tr(lang, { ru: 'Вернуться в чат', uk: 'Повернутися в чат', en: 'Return to chat' })}
+                        >
+                          <MessageSquare size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ flex: 1, height: 30, fontSize: 12, padding: 0 }}
+                      onClick={toggleCallMute}
+                      title={micMuted ? tr(lang, { ru: 'Включить микрофон', uk: 'Увімкнути мікрофон', en: 'Unmute' }) : tr(lang, { ru: 'Выключить микрофон', uk: 'Вимкнути мікрофон', en: 'Mute' })}
+                    >
+                      {micMuted ? <MicOff size={14} /> : <Mic size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ flex: 1, height: 30, fontSize: 12, padding: 0 }}
+                      onClick={() => void toggleCallCamera()}
+                      title={camEnabled ? tr(lang, { ru: 'Выключить камеру', uk: 'Вимкнути камеру', en: 'Disable camera' }) : tr(lang, { ru: 'Включить камеру', uk: 'Увімкнути камеру', en: 'Enable camera' })}
+                    >
+                      {camEnabled ? <Video size={14} style={{ color: '#8ace00' }} /> : <VideoOff size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline"
+                      style={{ flex: 1.2, height: 30, fontSize: 12, padding: 0 }}
+                      onClick={hangupCall}
+                      title={tr(lang, { ru: 'Завершить звонок', uk: 'Завершити дзвінок', en: 'Hang up' })}
+                    >
+                      <PhoneOff size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Telegram-style Fullscreen Video Call Stage */}
+          {(callState === 'calling' || callState === 'connected') && callExpanded && (() => {
+            const peerInfo = callPeerRef.current || { username: selectedPeer || 'Ree ID' };
+            const showRemoteVid = remoteHasVideo && remoteCamEnabled !== false && Boolean(remoteStreamState);
+            const showLocalVid = camEnabled && Boolean(localStreamState);
+            const mainIsRemote = focusedStream === 'remote';
+            const mainHasVid = mainIsRemote ? showRemoteVid : showLocalVid;
+            const pipHasVid = mainIsRemote ? showLocalVid : showRemoteVid;
+            const mainLabel = mainIsRemote ? (peerInfo.displayName || peerInfo.username) : tr(lang, { ru: 'Вы', uk: 'Ви', en: 'You' });
+            const pipLabel = mainIsRemote ? tr(lang, { ru: 'Вы', uk: 'Ви', en: 'You' }) : (peerInfo.displayName || peerInfo.username);
+            return (
+              <div
+                ref={fullscreenStageRef}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 980,
+                  background: '#07070c',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden'
+                }}
+              >
+                {/* Main Video / Avatar Canvas */}
+                <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#07070c' }}>
+                  {mainHasVid ? (
+                    <CallVideoStream
+                      stream={mainIsRemote ? remoteStreamState : localStreamState}
+                      streamKey={mainIsRemote ? remoteMediaTick : localMediaTick}
+                      fit={videoFillMode}
+                      mirror={!mainIsRemote}
+                    />
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: 24 }}>
+                      <PeerAvatar
+                        username={mainIsRemote ? peerInfo.username : myUsername}
+                        displayName={mainIsRemote ? peerInfo.displayName : (reeId?.displayName || myUsername)}
+                        avatarUrl={mainIsRemote ? peerInfo.avatarUrl : reeId?.avatarUrl}
+                        size={112}
+                      />
+                      <div style={{ fontSize: 22, fontWeight: 700, color: '#f4f4f7' }}>{mainLabel}</div>
+                      <div className="tabular" style={{ fontSize: 13, color: 'rgba(244,244,247,0.68)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>
+                          {callState === 'connected'
+                            ? tr(lang, { ru: 'Камера выключена', uk: 'Камеру вимкнено', en: 'Camera off' })
+                            : tr(lang, { ru: 'Ожидание ответа…', uk: 'Очікування відповіді…', en: 'Calling…' })}
+                        </span>
+                        {((mainIsRemote && remoteMicMuted) || (!mainIsRemote && micMuted)) && (
+                          <MicOff size={14} style={{ color: '#ff5c77' }} />
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top Overlay Header */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      padding: '16px 20px',
+                      background: 'linear-gradient(180deg, rgba(7,7,12,0.82) 0%, rgba(7,7,12,0) 100%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <PeerAvatar username={peerInfo.username} displayName={peerInfo.displayName} avatarUrl={peerInfo.avatarUrl} size={36} />
+                      <div>
+                        <div style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                          {peerInfo.displayName || peerInfo.username}
+                        </div>
+                        <div className="tabular" style={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <Lock size={11} style={{ color: '#8ace00' }} />
+                          <span>{callState === 'connected' ? formatCallDuration(callDurationSec) : tr(lang, { ru: 'Вызов…', uk: 'Виклик…', en: 'Calling…' })}</span>
+                          <span>· {mainLabel}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {mainHasVid && (
+                        <button
+                          type="button"
+                          onClick={() => setVideoFillMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
+                          style={{
+                            height: 34,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            border: '1px solid rgba(255,255,255,0.18)',
+                            background: 'rgba(18,18,26,0.78)',
+                            color: '#f4f4f7',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {videoFillMode === 'contain'
+                            ? tr(lang, { ru: 'Заполнить', uk: 'Заповнити', en: 'Fill' })
+                            : tr(lang, { ru: 'Вписать', uk: 'Вписати', en: 'Fit' })}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={toggleNativeFullscreen}
+                        title={isNativeFullscreen ? tr(lang, { ru: 'Выйти из полного экрана', uk: 'Вийти з повного екрана', en: 'Exit fullscreen' }) : tr(lang, { ru: 'На весь монитор', uk: 'На весь монітор', en: 'Monitor fullscreen' })}
+                        style={{
+                          height: 34,
+                          padding: '0 12px',
+                          borderRadius: 10,
+                          border: '1px solid rgba(255,255,255,0.18)',
+                          background: 'rgba(18,18,26,0.78)',
+                          color: '#f4f4f7',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isNativeFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (document.fullscreenElement === fullscreenStageRef.current) {
+                            void document.exitFullscreen().catch(() => {});
+                          }
+                          setCallExpanded(false);
+                        }}
+                        style={{
+                          height: 34,
+                          padding: '0 12px',
+                          borderRadius: 10,
+                          border: '1px solid rgba(255,255,255,0.18)',
+                          background: 'rgba(18,18,26,0.78)',
+                          color: '#f4f4f7',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <Minimize2 size={14} />
+                        <span>{tr(lang, { ru: 'Свернуть', uk: 'Згорнути', en: 'Minimize' })}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Clickable Corner PiP Tile to Swap Remote <-> Local */}
+                  <button
+                    type="button"
+                    onClick={() => setFocusedStream((f) => (f === 'remote' ? 'local' : 'remote'))}
+                    title={tr(lang, { ru: 'Нажмите, чтобы поменять камеры местами', uk: 'Натисніть, щоб поміняти камери місцями', en: 'Click to swap cameras' })}
+                    style={{
+                      position: 'absolute',
+                      right: 22,
+                      bottom: 98,
+                      width: 220,
+                      height: 124,
+                      padding: 0,
+                      borderRadius: 14,
+                      overflow: 'hidden',
+                      border: '1px solid rgba(255,255,255,0.22)',
+                      background: '#12121a',
+                      boxShadow: '0 12px 34px rgba(0,0,0,0.6)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {pipHasVid ? (
+                      <CallVideoStream
+                        stream={mainIsRemote ? localStreamState : remoteStreamState}
+                        streamKey={mainIsRemote ? localMediaTick : remoteMediaTick}
+                        fit="cover"
+                        mirror={mainIsRemote}
+                      />
+                    ) : (
+                      <PeerAvatar
+                        username={mainIsRemote ? myUsername : peerInfo.username}
+                        displayName={mainIsRemote ? (reeId?.displayName || myUsername) : peerInfo.displayName}
+                        avatarUrl={mainIsRemote ? reeId?.avatarUrl : peerInfo.avatarUrl}
+                        size={48}
+                      />
+                    )}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: 8,
+                        bottom: 6,
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        background: 'rgba(0,0,0,0.66)',
+                        color: '#fff',
+                        fontSize: 11,
+                        fontWeight: 600
+                      }}
+                    >
+                      {pipLabel}
+                    </span>
+                  </button>
+
+                  {/* Bottom Floating Telegram-Style Control Dock */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 22,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: '10px 16px',
+                      borderRadius: 999,
+                      background: 'rgba(18,18,26,0.88)',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      boxShadow: '0 14px 40px rgba(0,0,0,0.62)'
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={toggleCallMute}
+                      title={micMuted ? tr(lang, { ru: 'Включить микрофон', uk: 'Увімкнути мікрофон', en: 'Unmute' }) : tr(lang, { ru: 'Выключить микрофон', uk: 'Вимкнути мікрофон', en: 'Mute' })}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        background: micMuted ? 'rgba(255,77,109,0.22)' : 'rgba(255,255,255,0.1)',
+                        color: micMuted ? '#ff6b84' : '#f4f4f7',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {micMuted ? <MicOff size={20} /> : <Mic size={20} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleCallCamera()}
+                      title={camEnabled ? tr(lang, { ru: 'Выключить камеру', uk: 'Вимкнути камеру', en: 'Disable camera' }) : tr(lang, { ru: 'Включить камеру', uk: 'Увімкнути камеру', en: 'Enable camera' })}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        background: camEnabled ? 'rgba(138,206,0,0.2)' : 'rgba(255,255,255,0.1)',
+                        color: camEnabled ? '#b7ff3c' : '#f4f4f7',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {camEnabled ? <Video size={20} /> : <VideoOff size={20} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFocusedStream((f) => (f === 'remote' ? 'local' : 'remote'))}
+                      title={tr(lang, { ru: 'Поменять камеры местами', uk: 'Поміняти камери місцями', en: 'Swap cameras' })}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        background: 'rgba(255,255,255,0.1)',
+                        color: '#f4f4f7',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <ArrowLeftRight size={19} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (document.fullscreenElement === fullscreenStageRef.current) {
+                          void document.exitFullscreen().catch(() => {});
+                        }
+                        setCallExpanded(false);
+                      }}
+                      title={tr(lang, { ru: 'Свернуть', uk: 'Згорнути', en: 'Minimize' })}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        background: 'rgba(255,255,255,0.1)',
+                        color: '#f4f4f7',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Minimize2 size={19} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={hangupCall}
+                      title={tr(lang, { ru: 'Завершить звонок', uk: 'Завершити дзвінок', en: 'Hang up' })}
+                      style={{
+                        width: 56,
+                        height: 48,
+                        borderRadius: 999,
+                        border: 'none',
+                        background: '#e53955',
+                        color: '#ffffff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <PhoneOff size={20} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+          {/* Telegram-style Fullscreen Image Lightbox */}
+          {activeLightboxIdx >= 0 && threadImages[activeLightboxIdx] && (() => {
+            const curImg = threadImages[activeLightboxIdx];
+            const isImgMine = curImg.from.toLowerCase() === myUsername.toLowerCase();
+            const senderDisplay = isImgMine ? (reeId?.displayName || myUsername) : (activePeerObj?.displayName || curImg.from);
+            const senderAvatar = isImgMine ? reeId?.avatarUrl : activePeerObj?.avatarUrl;
+            const imgTime = formatMsgTime(curImg.createdAt);
+            const hasMany = threadImages.length > 1;
+            return (
+              <div
+                onClick={() => {
+                  setLightboxMsgId(null);
+                  setLightboxZoom(1);
+                }}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 970,
+                  background: 'rgba(6, 7, 11, 0.92)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden'
+                }}
+              >
+                {/* Top Toolbar */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    padding: '12px 18px',
+                    background: 'linear-gradient(180deg, rgba(6,7,11,0.92) 0%, rgba(6,7,11,0) 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    flexShrink: 0
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <PeerAvatar username={curImg.from} displayName={senderDisplay} avatarUrl={senderAvatar} size={32} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: '#f4f4f7', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {senderDisplay}
+                      </div>
+                      <div className="tabular" style={{ fontSize: 11.5, color: 'rgba(244,244,247,0.68)' }}>
+                        {imgTime}{hasMany ? ` · ${activeLightboxIdx + 1} / ${threadImages.length}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 32, padding: '0 9px' }}
+                      onClick={() => setLightboxZoom((z) => Math.max(1, Math.round((z - 0.25) * 100) / 100))}
+                      disabled={lightboxZoom <= 1}
+                      title={tr(lang, { ru: 'Уменьшить', uk: 'Зменшити', en: 'Zoom out' })}
+                    >
+                      <ZoomOut size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary tabular"
+                      style={{ height: 32, padding: '0 10px', fontSize: 12, minWidth: 58 }}
+                      onClick={() => setLightboxZoom(1)}
+                      title={tr(lang, { ru: 'Сбросить масштаб', uk: 'Скинути масштаб', en: 'Reset zoom' })}
+                    >
+                      {Math.round(lightboxZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 32, padding: '0 9px' }}
+                      onClick={() => setLightboxZoom((z) => Math.min(4, Math.round((z + 0.25) * 100) / 100))}
+                      disabled={lightboxZoom >= 4}
+                      title={tr(lang, { ru: 'Увеличить', uk: 'Збільшити', en: 'Zoom in' })}
+                    >
+                      <ZoomIn size={14} />
+                    </button>
+                    {lightboxZoom !== 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ height: 32, padding: '0 9px' }}
+                        onClick={() => setLightboxZoom(1)}
+                        title={tr(lang, { ru: '100%', uk: '100%', en: 'Reset' })}
+                      >
+                        <RotateCcw size={13} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 32, padding: '0 11px', fontSize: 12 }}
+                      onClick={() => void handleCopyLightboxImage(curImg.imageDataUrl!)}
+                    >
+                      <Copy size={13} />
+                      <span>{tr(lang, { ru: 'Копировать', uk: 'Копіювати', en: 'Copy' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ height: 32, padding: '0 11px', fontSize: 12 }}
+                      onClick={() => handleDownloadLightboxImage(curImg.imageDataUrl!, curImg.id)}
+                    >
+                      <Download size={13} />
+                      <span>{tr(lang, { ru: 'Скачать', uk: 'Завантажити', en: 'Save' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ width: 32, height: 32, padding: 0, color: '#fff' }}
+                      onClick={() => {
+                        setLightboxMsgId(null);
+                        setLightboxZoom(1);
+                      }}
+                      title={tr(lang, { ru: 'Закрыть (Esc)', uk: 'Закрити (Esc)', en: 'Close (Esc)' })}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Image Stage */}
+                <div
+                  onWheel={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+                    setLightboxZoom((z) => Math.max(1, Math.min(4, Math.round((z + delta) * 100) / 100)));
+                  }}
+                  style={{
+                    position: 'relative',
+                    flex: 1,
+                    minHeight: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 20,
+                    overflow: lightboxZoom > 1 ? 'auto' : 'hidden'
+                  }}
+                >
+                  {hasMany && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const nextIdx = (activeLightboxIdx - 1 + threadImages.length) % threadImages.length;
+                        setLightboxMsgId(threadImages[nextIdx].id);
+                        setLightboxZoom(1);
+                      }}
+                      style={{
+                        position: 'fixed',
+                        left: 18,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        width: 44,
+                        height: 44,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.2)',
+                        background: 'rgba(18,18,26,0.78)',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        zIndex: 975
+                      }}
+                      title={tr(lang, { ru: 'Предыдущее фото', uk: 'Попереднє фото', en: 'Previous image' })}
+                    >
+                      <ChevronLeft size={22} />
+                    </button>
+                  )}
+
+                  <img
+                    src={curImg.imageDataUrl}
+                    alt="Full preview"
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setLightboxZoom((z) => (z > 1 ? 1 : 2));
+                    }}
+                    style={{
+                      maxWidth: lightboxZoom > 1 ? 'none' : '92vw',
+                      maxHeight: lightboxZoom > 1 ? 'none' : '82vh',
+                      width: lightboxZoom > 1 ? undefined : 'auto',
+                      height: lightboxZoom > 1 ? undefined : 'auto',
+                      borderRadius: 10,
+                      objectFit: 'contain',
+                      boxShadow: '0 22px 60px rgba(0,0,0,0.7)',
+                      transform: `scale(${lightboxZoom})`,
+                      transformOrigin: 'center center',
+                      transition: 'transform 140ms ease',
+                      cursor: lightboxZoom > 1 ? 'zoom-out' : 'zoom-in'
+                    }}
+                  />
+
+                  {hasMany && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const nextIdx = (activeLightboxIdx + 1) % threadImages.length;
+                        setLightboxMsgId(threadImages[nextIdx].id);
+                        setLightboxZoom(1);
+                      }}
+                      style={{
+                        position: 'fixed',
+                        right: 18,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        width: 44,
+                        height: 44,
+                        borderRadius: '50%',
+                        border: '1px solid rgba(255,255,255,0.2)',
+                        background: 'rgba(18,18,26,0.78)',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        zIndex: 975
+                      }}
+                      title={tr(lang, { ru: 'Следующее фото', uk: 'Наступне фото', en: 'Next image' })}
+                    >
+                      <ChevronRight size={22} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </>,
+        document.body
+      )}
 
       {/* Confirm Remove / Block Friend Modal */}
       {confirmAction && (

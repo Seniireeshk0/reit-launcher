@@ -5,7 +5,7 @@
 
   <p>
     <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release Beta" /></a>
-    <a href="https://seniireeshk0.github.io/reit-launcher/"><img src="https://img.shields.io/badge/website-live-7732eb?style=flat-square&labelColor=0b0b0f" alt="Website" /></a>
+    <a href="https://reitbyree.pages.dev/"><img src="https://img.shields.io/badge/website-live-7732eb?style=flat-square&labelColor=0b0b0f" alt="Website" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%207--11%20%7C%20Linux%20x86__64-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Platforms" />
     <img src="https://img.shields.io/badge/Electron-35%20%2F%2022%20Lite-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Electron" />
     <img src="https://img.shields.io/badge/TypeScript-React-1b1b22?style=flat-square&labelColor=0b0b0f" alt="TypeScript and React" />
@@ -13,7 +13,7 @@
   </p>
 
   <p>
-    <a href="https://seniireeshk0.github.io/reit-launcher/"><strong>Website</strong></a>
+    <a href="https://reitbyree.pages.dev/"><strong>Website</strong></a>
     ·
     <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Download Beta</strong></a>
     ·
@@ -40,7 +40,7 @@ Pick the package for your platform from the [**Latest Release**](https://github.
 | **Linux Flatpak** | `.flatpak` | x86_64, sandboxed bundle | 80.9 MB | [`ReitLauncher-2.2.0-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.flatpak) |
 | **Linux Archive** | `.tar.gz` | x64, manual unpack | 113.9 MB | [`ReitLauncher-2.2.0-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x64.tar.gz) |
 
-Checksums (`SHA-256`) are listed on the [website](https://seniireeshk0.github.io/reit-launcher/#download) and in the release notes.
+Checksums (`SHA-256`) are listed on the [website](https://reitbyree.pages.dev/#download) and in the release notes.
 
 ## Features
 

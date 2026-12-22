@@ -29,6 +29,7 @@ require('v8').setFlagsFromString('--max-old-space-size=256 --optimize-for-size')
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256 --optimize-for-size');
 app.commandLine.appendSwitch('renderer-process-limit', '1');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('num-raster-threads', '1');
 app.commandLine.appendSwitch('enable-low-end-device-mode');
 app.commandLine.appendSwitch(
@@ -426,7 +427,7 @@ function createWindow() {
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
-      const parsed = assertSafeHttpUrl(url);
+      const parsed = assertSafeHttpUrl(url, { allowPublicHttp: true });
       shell.openExternal(parsed.toString());
     } catch {
       // deny unsafe schemes cleanly
@@ -1098,9 +1099,9 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     return cachedEconomyOrigin;
   };
   const ALLOWED_ECONOMY_ENDPOINT_RE =
-    /^\/(health|stock|stock\/claim|stock\/seed|store|promo\/stats|promo\/claim|grants|grants\/redeem|economy\/me|economy\/action|economy\/admin-grant|profile|profile\/[a-zA-Z0-9._%-]+)$/;
+    /^\/(health|stock|stock\/claim|stock\/seed|store|promo\/stats|promo\/claim|grants|grants\/redeem|economy\/me|economy\/action|economy\/admin-grant|relay\/publish|relay\/poll|profile|profile\/[a-zA-Z0-9._%-]+)$/;
   const ALLOWED_INTERNAL_ENDPOINT_RE =
-    /^\/(health|oauth\/google\/exchange|oauth\/google\/refresh|stock|stock\/claim|stock\/seed|store|promo\/stats|promo\/claim|grants|grants\/redeem|economy\/me|economy\/action|economy\/admin-grant|profile|profile\/[a-zA-Z0-9._%-]+)$/;
+    /^\/(health|oauth\/google\/exchange|oauth\/google\/refresh|stock|stock\/claim|stock\/seed|store|promo\/stats|promo\/claim|grants|grants\/redeem|economy\/me|economy\/action|economy\/admin-grant|relay\/publish|relay\/poll|profile|profile\/[a-zA-Z0-9._%-]+)$/;
 
   const workerCallInternal = async ({ endpoint, method = 'GET', body, authToken }, allowInternal = false) => {
     try {
@@ -1321,7 +1322,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   ipcMain.handle('shell:openExternal', async (event, url) => {
     assertTrustedIpcEvent(event);
     try {
-      const parsed = assertSafeHttpUrl(url);
+      const parsed = assertSafeHttpUrl(url, { allowPublicHttp: true });
       await shell.openExternal(parsed.toString());
       return true;
     } catch {

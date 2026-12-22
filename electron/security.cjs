@@ -169,7 +169,7 @@ function isPrivateOrLocalHostname(hostname) {
   return false;
 }
 
-function assertSafeHttpUrl(rawUrl, { allowHttpLoopback = false, allowMcTexturesHttp = false } = {}) {
+function assertSafeHttpUrl(rawUrl, { allowHttpLoopback = false, allowMcTexturesHttp = false, allowPublicHttp = false } = {}) {
   let u;
   try {
     u = new URL(String(rawUrl || '').trim());
@@ -185,7 +185,8 @@ function assertSafeHttpUrl(rawUrl, { allowHttpLoopback = false, allowMcTexturesH
   if (
     u.protocol === 'http:' &&
     ((allowHttpLoopback && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) ||
-      (allowMcTexturesHttp && u.hostname === 'textures.minecraft.net'))
+      (allowMcTexturesHttp && u.hostname === 'textures.minecraft.net') ||
+      (allowPublicHttp && !isPrivateOrLocalHostname(u.hostname)))
   ) {
     return u;
   }

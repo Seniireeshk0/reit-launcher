@@ -414,7 +414,195 @@ export async function decryptAndVerifyDmPacket(args: {
   }
 }
 
+export type RelayActivityMode = 'call_handshake' | 'chat_active' | 'idle';
+
+const relayCursors = new Map<string, number>();
+const relaySubscribers = new Map<string, Set<(packet: Record<string, unknown>) => void>>();
+const relayInitialSince = new Map<string, number>();
+let relayPollTimer: number | null = null;
+let relayPollScheduledAt = 0;
+let relayPollInFlight = false;
+let relayMode: RelayActivityMode = 'idle';
+let relayLastActivityAt = Date.now();
+let relayFocusListenersBound = false;
+let workerRelayUnavailable: boolean | null = null;
+
+function computeNextPollDelayMs(): number {
+  if (relayMode === 'call_handshake') return 1800;
+  if (typeof document !== 'undefined' && document.hidden) return 25_000;
+  if (relayMode === 'chat_active' || Date.now() - relayLastActivityAt < 60_000) return 3500;
+  return 12_000;
+}
+
+function scheduleNextWorkerPoll(overrideDelayMs?: number): void {
+  if (relaySubscribers.size === 0 || workerRelayUnavailable === true) return;
+  const delay = overrideDelayMs !== undefined ? Math.max(0, overrideDelayMs) : computeNextPollDelayMs();
+  const targetAt = Date.now() + delay;
+  if (relayPollTimer !== null && relayPollScheduledAt <= targetAt + 50) return;
+  if (relayPollTimer !== null) {
+    window.clearTimeout(relayPollTimer);
+    relayPollTimer = null;
+  }
+  relayPollScheduledAt = targetAt;
+  relayPollTimer = window.setTimeout(() => {
+    relayPollTimer = null;
+    relayPollScheduledAt = 0;
+    void flushWorkerRelayPoll();
+  }, delay);
+}
+
+function bindRelayFocusListeners(): void {
+  if (relayFocusListenersBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+  relayFocusListenersBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && relaySubscribers.size > 0) {
+      bumpRelayActivity(true);
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (relaySubscribers.size > 0) {
+      bumpRelayActivity(true);
+    }
+  });
+}
+
+export function setRelayActivityMode(mode: RelayActivityMode): void {
+  if (relayMode === mode) return;
+  const prevDelay = computeNextPollDelayMs();
+  relayMode = mode;
+  const nextDelay = computeNextPollDelayMs();
+  if (nextDelay < prevDelay && relaySubscribers.size > 0) {
+    scheduleNextWorkerPoll(mode === 'call_handshake' ? 150 : Math.min(nextDelay, 800));
+  }
+}
+
+export function bumpRelayActivity(immediatePoll = false): void {
+  relayLastActivityAt = Date.now();
+  if (relaySubscribers.size === 0) return;
+  if (immediatePoll && !relayPollInFlight) {
+    scheduleNextWorkerPoll(80);
+  } else {
+    scheduleNextWorkerPoll();
+  }
+}
+
+function parseSinceToMs(since = '12h'): number {
+  const s = String(since || '12h').trim().toLowerCase();
+  const m = s.match(/^(\d+)\s*([smhd])$/);
+  if (m) {
+    const val = Number(m[1]);
+    const mult = m[2] === 's' ? 1000 : m[2] === 'm' ? 60_000 : m[2] === 'h' ? 3_600_000 : 86_400_000;
+    return Date.now() - Math.min(86_400_000, Math.max(5_000, val * mult));
+  }
+  const asNum = Number(s);
+  if (Number.isFinite(asNum) && asNum > 1_600_000_000) {
+    return asNum < 10_000_000_000 ? asNum * 1000 : asNum;
+  }
+  return Date.now() - 12 * 3_600_000;
+}
+
+async function flushWorkerRelayPoll(): Promise<void> {
+  if (relayPollInFlight || relaySubscribers.size === 0) return;
+  if (workerRelayUnavailable === true) return;
+  relayPollInFlight = true;
+  try {
+    const cursors: Record<string, number> = {};
+    let earliestSince = Date.now() - 10_000;
+    for (const topic of relaySubscribers.keys()) {
+      const cur = relayCursors.get(topic) || 0;
+      cursors[topic] = cur;
+      if (cur === 0) {
+        const initMs = relayInitialSince.get(topic) ?? (Date.now() - 10_000);
+        if (initMs < earliestSince) earliestSince = initMs;
+      }
+    }
+    const res = await callReitWorker<{
+      ok?: boolean;
+      packets?: Array<{ id: number; topic: string; payload: Record<string, unknown>; createdAtMs: number }>;
+    }>({
+      endpoint: '/relay/poll',
+      method: 'POST',
+      body: { cursors, sinceMs: earliestSince }
+    });
+    if (res.status === 0 || res.status === 503) {
+      workerRelayUnavailable = true;
+      return;
+    }
+    if (!res.ok || !Array.isArray(res.data?.packets)) return;
+    workerRelayUnavailable = false;
+    if (res.data.packets.length > 0) {
+      relayLastActivityAt = Date.now();
+    }
+    for (const pkt of res.data.packets) {
+      if (!pkt || typeof pkt.topic !== 'string' || !pkt.payload || typeof pkt.payload !== 'object') continue;
+      const prevCur = relayCursors.get(pkt.topic) || 0;
+      const pktId = Number(pkt.id || 0);
+      if (pktId > prevCur) relayCursors.set(pkt.topic, pktId);
+      const wrapped: Record<string, unknown> = {
+        ...pkt.payload,
+        _ntfyTimeSec: Math.floor((Number(pkt.createdAtMs) || Date.now()) / 1000)
+      };
+      const listeners = relaySubscribers.get(pkt.topic);
+      if (listeners) {
+        for (const cb of Array.from(listeners)) {
+          try { cb(wrapped); } catch {}
+        }
+      }
+    }
+  } finally {
+    relayPollInFlight = false;
+    if (relaySubscribers.size > 0 && workerRelayUnavailable !== true) {
+      scheduleNextWorkerPoll();
+    }
+  }
+}
+
+function ensureWorkerPollLoop(): void {
+  bindRelayFocusListeners();
+  if (relaySubscribers.size === 0) return;
+  if (!relayPollInFlight && relayPollTimer === null) {
+    scheduleNextWorkerPoll(120);
+  }
+}
+
+function stopWorkerPollLoopIfIdle(): void {
+  if (relaySubscribers.size === 0 && relayPollTimer !== null) {
+    window.clearTimeout(relayPollTimer);
+    relayPollTimer = null;
+    relayPollScheduledAt = 0;
+  }
+}
+
 export async function sendRelayPacket(topic: string, payload: Record<string, unknown>): Promise<boolean> {
+  // Primary: Reit Cloudflare Worker + D1 E2EE relay (no ntfy.sh daily quota)
+  if (workerRelayUnavailable !== true) {
+    const retryWaits = [500, 1200];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await callReitWorker<{ ok?: boolean; id?: number }>({
+        endpoint: '/relay/publish',
+        method: 'POST',
+        body: { topic, payload }
+      });
+      if (res.ok && res.data?.ok) {
+        workerRelayUnavailable = false;
+        relayLastActivityAt = Date.now();
+        return true;
+      }
+      if (res.status === 0 || res.status === 503) {
+        workerRelayUnavailable = true;
+        break;
+      }
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        return false;
+      }
+      if (attempt < retryWaits.length) {
+        await new Promise((r) => setTimeout(r, retryWaits[attempt]));
+      }
+    }
+    if (workerRelayUnavailable !== true) return false;
+  }
+
+  // Fallback for open-source builds without a configured Worker backend
   const body = JSON.stringify(payload);
   const url = `https://ntfy.sh/${encodeURIComponent(topic)}`;
   const backoffs = [700, 1600, 3000];
@@ -524,6 +712,38 @@ async function extractNtfyWrapperPayload(
 }
 
 export async function fetchTopicHistory(topic: string, since = '12h'): Promise<Record<string, unknown>[]> {
+  if (workerRelayUnavailable !== true) {
+    const sinceMs = parseSinceToMs(since);
+    const res = await callReitWorker<{
+      ok?: boolean;
+      packets?: Array<{ id: number; topic: string; payload: Record<string, unknown>; createdAtMs: number }>;
+    }>({
+      endpoint: '/relay/poll',
+      method: 'POST',
+      body: { cursors: { [topic]: 0 }, sinceMs }
+    });
+    if (res.status === 0 || res.status === 503) {
+      workerRelayUnavailable = true;
+    } else if (res.ok && Array.isArray(res.data?.packets)) {
+      workerRelayUnavailable = false;
+      let maxId = relayCursors.get(topic) || 0;
+      const out: Record<string, unknown>[] = [];
+      for (const pkt of res.data.packets) {
+        if (!pkt || !pkt.payload || typeof pkt.payload !== 'object') continue;
+        const pid = Number(pkt.id || 0);
+        if (pid > maxId) maxId = pid;
+        out.push({
+          ...pkt.payload,
+          _ntfyTimeSec: Math.floor((Number(pkt.createdAtMs) || Date.now()) / 1000)
+        });
+      }
+      if (maxId > 0) relayCursors.set(topic, maxId);
+      return out;
+    } else {
+      return [];
+    }
+  }
+
   try {
     const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}/json?poll=1&since=${encodeURIComponent(since)}`, {
       cache: 'no-store'
@@ -562,6 +782,36 @@ export function subscribeTopicSse(
   onPacket: (packet: Record<string, unknown>) => void,
   since?: string
 ): () => void {
+  // Primary: shared batched Cloudflare Worker + D1 poller
+  if (workerRelayUnavailable !== true) {
+    let set = relaySubscribers.get(topic);
+    if (!set) {
+      set = new Set();
+      relaySubscribers.set(topic, set);
+    }
+    set.add(onPacket);
+    if (!relayCursors.has(topic) && !relayInitialSince.has(topic)) {
+      relayInitialSince.set(topic, since ? parseSinceToMs(since) : Date.now() - 10_000);
+    }
+    ensureWorkerPollLoop();
+
+    let unsubscribed = false;
+    return () => {
+      if (unsubscribed) return;
+      unsubscribed = true;
+      const curSet = relaySubscribers.get(topic);
+      if (curSet) {
+        curSet.delete(onPacket);
+        if (curSet.size === 0) {
+          relaySubscribers.delete(topic);
+          relayInitialSince.delete(topic);
+        }
+      }
+      stopWorkerPollLoopIfIdle();
+    };
+  }
+
+  // Fallback SSE for open-source forks without Worker backend
   const qs = since ? `?since=${encodeURIComponent(since)}` : '';
   const url = `https://ntfy.sh/${encodeURIComponent(topic)}/sse${qs}`;
   let active = true;

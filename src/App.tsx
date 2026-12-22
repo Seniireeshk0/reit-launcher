@@ -32,6 +32,7 @@ import {
 } from './types/launcher';
 import { DEFAULT_REE_COINS, DEFAULT_STATE, DEFAULT_STATS, FALLBACK_VERSIONS } from './data/defaults';
 import { t, tr } from './lib/i18n';
+import { playCallSound, startIncomingRingtone, stopIncomingRingtone } from './lib/callSounds';
 import { evaluateAchievements, getAchievementById, LAUNCHER_ACHIEVEMENTS } from './lib/achievements';
 import { getReeIdVaultKeys, isOwnerAdmin, isOwnerBadgeId } from './lib/admin';
 import { getActiveCloudMirrors, pullNewestFromAllClouds, syncProfileToAllClouds } from './lib/reeSync';
@@ -67,6 +68,7 @@ import {
   publishPublicReeProfile,
   sendEncryptedChatMessage,
   sendRelayPacket,
+  setRelayActivityMode,
   subscribeTopicSse,
   verifySignedKeyHello
 } from './lib/friendsRelay';
@@ -282,12 +284,35 @@ export const App: React.FC = () => {
     pairCtx: E2eePairContext;
     queuedIce: RTCIceCandidateInit[];
   } | null>(null);
+  const [activeCallRunning, setActiveCallRunning] = useState(false);
+  const activeCallRunningRef = useRef(false);
   const activeTabRef = useRef<NavTab>('home');
   activeTabRef.current = activeTab;
   const selectedFriendPeerRef = useRef<string>('');
   selectedFriendPeerRef.current = selectedFriendPeer;
   const globalIncomingCallRef = useRef(globalIncomingCall);
   globalIncomingCallRef.current = globalIncomingCall;
+
+  useEffect(() => {
+    setRelayActivityMode(
+      globalIncomingCall || pendingAcceptCall
+        ? 'call_handshake'
+        : activeTab === 'friends'
+          ? 'chat_active'
+          : 'idle'
+    );
+  }, [activeTab, Boolean(globalIncomingCall), Boolean(pendingAcceptCall)]);
+
+  useEffect(() => {
+    if (globalIncomingCall) {
+      startIncomingRingtone();
+    } else {
+      stopIncomingRingtone();
+    }
+    return () => {
+      stopIncomingRingtone();
+    };
+  }, [Boolean(globalIncomingCall)]);
   const bufferedIncomingIceRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
   const handledGlobalCallIdsRef = useRef<Set<string>>(new Set());
   const seenDmIdsRef = useRef<Set<string>>(new Set());
@@ -1493,8 +1518,8 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
           if (handledGlobalCallIdsRef.current.has(sigCallId)) return;
           if (handledGlobalCallIdsRef.current.size > 120) handledGlobalCallIdsRef.current.clear();
           handledGlobalCallIdsRef.current.add(sigCallId);
-          // Do not clobber an already ringing call from another peer
-          if (globalIncomingCallRef.current && globalIncomingCallRef.current.callId !== sigCallId) {
+          // Do not clobber an already ringing or active call
+          if (activeCallRunningRef.current || (globalIncomingCallRef.current && globalIncomingCallRef.current.callId !== sigCallId)) {
             void encryptSignedDmPacket({
               pairCtx,
               myUsername,
@@ -1529,11 +1554,15 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
           return;
         }
 
-        if (payload.kind === 'reit_rtc_ice' && payload.candidate) {
-          const cand = payload.candidate as RTCIceCandidateInit;
+        if (payload.kind === 'reit_rtc_ice' && (payload.candidate || Array.isArray(payload.candidates))) {
+          const list: RTCIceCandidateInit[] = Array.isArray(payload.candidates)
+            ? (payload.candidates as RTCIceCandidateInit[])
+            : [payload.candidate as RTCIceCandidateInit];
           if (globalIncomingCallRef.current?.callId === sigCallId) {
             if (!bufferedIncomingIceRef.current[sigCallId]) bufferedIncomingIceRef.current[sigCallId] = [];
-            bufferedIncomingIceRef.current[sigCallId].push(cand);
+            for (const c of list) {
+              if (c) bufferedIncomingIceRef.current[sigCallId].push(c);
+            }
           }
           activeCallSignalListenerRef.current?.({ sender, payload });
           return;
@@ -1549,7 +1578,12 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
           return;
         }
 
-        if (payload.kind === 'reit_rtc_answer') {
+        if (
+          payload.kind === 'reit_rtc_answer' ||
+          payload.kind === 'reit_rtc_reoffer' ||
+          payload.kind === 'reit_rtc_reanswer' ||
+          payload.kind === 'reit_rtc_media'
+        ) {
           activeCallSignalListenerRef.current?.({ sender, payload });
         }
       };
@@ -2597,6 +2631,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
         if (!snap || (ev.callId && snap.callId !== ev.callId)) return;
         delete bufferedIncomingIceRef.current[snap.callId];
         setGlobalIncomingCall(null);
+        playCallSound('ended');
         const myUsername = latestStateRef.current.reeId?.username;
         const myKeys = latestStateRef.current.reeId?.e2eeKeys;
         if (myUsername && myKeys) {
@@ -6041,8 +6076,15 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
             />
           )}
 
-          {activeTab === 'friends' && (
+          {(activeTab === 'friends' || activeCallRunning || Boolean(pendingAcceptCall)) && (
+            <div style={activeTab === 'friends' ? { display: 'contents' } : { display: 'none' }}>
             <FriendsView
+              isViewVisible={activeTab === 'friends'}
+              onCallActiveChange={(active) => {
+                activeCallRunningRef.current = active;
+                setActiveCallRunning(active);
+              }}
+              onReturnToFriendsTab={() => setActiveTab('friends')}
               reeId={state.reeId || null}
               friends={state.friends || []}
               friendMessages={state.friendMessages || {}}
@@ -6181,6 +6223,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
               }}
               onOpenReeId={() => setActiveTab(state.reeId?.connected ? 'reeid_account' : 'reeid')}
             />
+            </div>
           )}
 
           {activeTab === 'achievements' && (
@@ -6611,6 +6654,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
                   delete bufferedIncomingIceRef.current[snap.callId];
                   setGlobalIncomingCall(null);
                   void window.obsidianAPI?.overlay?.hideCall?.();
+                  playCallSound('ended');
                   const myUsername = state.reeId?.username;
                   const myKeys = state.reeId?.e2eeKeys;
                   if (myUsername && myKeys) {
