@@ -34,7 +34,7 @@ function createTrayManager({ onShowWindow, onDispatchAction, onQuit }) {
     settings: {
       closeOnLaunch: true,
       restoreOnGameExit: true,
-      minimizeToTrayOnClose: false,
+      minimizeToTrayOnClose: true,
       fullscreen: false,
       showConsoleOnLaunch: false,
       skipIntroAnimation: false,

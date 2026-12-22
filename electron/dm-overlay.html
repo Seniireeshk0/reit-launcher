@@ -6,57 +6,47 @@
   <title>Reit Message</title>
   <style>
     :root {
-      --bg-surface: rgba(18, 18, 22, 0.96);
-      --bg-elevated: #202028;
-      --border-subtle: rgba(255, 255, 255, 0.12);
+      --bg-surface: #0c0c10;
+      --bg-elevated: #15151d;
+      --border-outer: rgba(255, 255, 255, 0.09);
       --ink-primary: #f4f4f7;
-      --ink-secondary: #c4c4cc;
-      --ink-muted: #8b8b96;
+      --ink-secondary: #c9c9d4;
+      --ink-muted: #8a8a98;
       --accent: #8ace00;
-      --accent-ink: #0b0b0d;
-      --accent-soft: #9be010;
-      --shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+      --track: rgba(255, 255, 255, 0.08);
+      --shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
     :root[data-surface='amoled'] {
-      --bg-surface: rgba(6, 6, 9, 0.98);
-      --bg-elevated: #14141a;
+      --bg-surface: #050507;
+      --bg-elevated: #101016;
     }
     :root[data-surface='gray'] {
-      --bg-surface: rgba(34, 38, 46, 0.97);
-      --bg-elevated: #2d323c;
+      --bg-surface: #1e222a;
+      --bg-elevated: #282d37;
     }
     :root[data-surface='white'] {
-      --bg-surface: rgba(255, 255, 255, 0.97);
-      --bg-elevated: #eef0f4;
-      --border-subtle: rgba(15, 23, 42, 0.14);
-      --ink-primary: #111827;
+      --bg-surface: #f7f7f5;
+      --bg-elevated: #eceee9;
+      --border-outer: rgba(15, 23, 42, 0.12);
+      --ink-primary: #0f1115;
       --ink-secondary: #374151;
       --ink-muted: #6b7280;
       --accent: #5a8f00;
-      --accent-ink: #ffffff;
-      --accent-soft: #4d7c0f;
-      --shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+      --track: rgba(15, 23, 42, 0.1);
+      --shadow: 0 14px 32px rgba(15, 23, 42, 0.2);
     }
     :root[data-theme='amethyst'] {
-      --accent: #a855f7;
-      --accent-ink: #ffffff;
-      --accent-soft: #c084fc;
+      --accent: #7732eb;
     }
     :root[data-theme='cyan'] {
       --accent: #00c8ff;
-      --accent-ink: #0b0b0d;
-      --accent-soft: #38d9ff;
     }
     :root[data-surface='white'][data-theme='amethyst'] {
-      --accent: #7c22ce;
-      --accent-ink: #ffffff;
-      --accent-soft: #6b21a8;
+      --accent: #6d28d9;
     }
     :root[data-surface='white'][data-theme='cyan'] {
       --accent: #0284c7;
-      --accent-ink: #ffffff;
-      --accent-soft: #0369a1;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -76,39 +66,43 @@
     .card {
       position: relative;
       width: 100%;
-      border-radius: 14px;
+      border-radius: 10px;
       background: var(--bg-surface);
-      border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border-subtle));
+      border: 1px solid var(--border-outer);
+      border-left: 3px solid var(--accent);
       box-shadow: var(--shadow);
-      padding: 11px 13px 13px;
+      padding: 12px 14px 14px;
       display: flex;
       align-items: center;
       gap: 12px;
       cursor: pointer;
       overflow: hidden;
       opacity: 0;
-      transform: translateY(10px) scale(0.97);
-      transition: opacity 180ms var(--ease), transform 220ms var(--ease), border-color 140ms var(--ease);
+      transform: translateY(8px) scale(0.97);
+      transition: opacity 180ms var(--ease), transform 220ms var(--ease), background-color 140ms var(--ease);
     }
     .card.visible {
       opacity: 1;
       transform: translateY(0) scale(1);
     }
     .card:hover {
-      border-color: var(--accent);
+      background: var(--bg-elevated);
+    }
+    .card:active {
+      transform: scale(0.985);
     }
     .av {
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       background: var(--bg-elevated);
-      border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
-      color: var(--accent-soft);
+      border: 1px solid var(--border-outer);
+      color: var(--ink-primary);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 700;
-      font-size: 15px;
+      font-size: 14px;
       overflow: hidden;
       flex-shrink: 0;
     }
@@ -121,12 +115,12 @@
     .meta {
       min-width: 0;
       flex: 1;
-      padding-right: 22px;
+      padding-right: 26px;
     }
     .top-line {
       display: flex;
-      align-items: center;
-      gap: 6px;
+      align-items: baseline;
+      gap: 8px;
       min-width: 0;
     }
     .name {
@@ -136,64 +130,63 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
     }
     .tag {
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--accent-soft);
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
-      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-      padding: 1px 6px;
-      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-muted);
       flex-shrink: 0;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
     }
     .msg {
       margin-top: 3px;
       font-size: 12.5px;
-      line-height: 1.32;
+      line-height: 1.35;
       color: var(--ink-secondary);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
+      overflow-wrap: anywhere;
       word-break: break-word;
     }
     .hint {
-      margin-top: 3px;
-      font-size: 10.5px;
+      margin-top: 4px;
+      font-size: 11px;
       color: var(--ink-muted);
     }
     .close-btn {
       position: absolute;
-      top: 7px;
-      right: 7px;
+      top: 8px;
+      right: 8px;
       width: 24px;
       height: 24px;
-      border-radius: 7px;
+      border-radius: 6px;
       border: 0;
       background: transparent;
       color: var(--ink-muted);
-      font-size: 16px;
+      font-size: 17px;
       line-height: 1;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 120ms var(--ease), color 120ms var(--ease);
+      transition: background-color 120ms var(--ease), color 120ms var(--ease);
     }
     .close-btn:hover {
       background: rgba(128, 128, 140, 0.22);
       color: var(--ink-primary);
+    }
+    .close-btn:active {
+      transform: scale(0.92);
     }
     .progress {
       position: absolute;
       left: 0;
       right: 0;
       bottom: 0;
-      height: 2.5px;
-      background: color-mix(in srgb, var(--accent) 15%, transparent);
+      height: 2px;
+      background: var(--track);
     }
     .progress-bar {
       height: 100%;
@@ -201,6 +194,9 @@
       background: var(--accent);
       transform-origin: left center;
       transform: scaleX(1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .close-btn { transition: none; }
     }
   </style>
 </head>

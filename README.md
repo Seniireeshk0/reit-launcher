@@ -35,8 +35,8 @@ Pick the package for your platform from the [**Latest Release**](https://github.
 | :--- | :--- | :--- | ---: | :--- |
 | **Windows 10 / 11** | Setup `.exe` | x64, custom WPF installer (recommended) | 123.7 MB | [`ReitLauncher-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-Setup.exe) |
 | **Windows 7–11 Lite** | Setup `.exe` | x64, lightweight Electron 22 build | 102.8 MB | [`ReitLite-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLite-Setup.exe) |
-| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` before run) | 112.8 MB | [`ReitLauncher-2.2.0-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.AppImage) |
-| **Debian / Ubuntu** | `.deb` | amd64, native package | 81.7 MB | [`ReitLauncher-2.2.0-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-amd64.deb) |
+| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` before run) | 112.9 MB | [`ReitLauncher-2.2.0-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.AppImage) |
+| **Debian / Ubuntu** | `.deb` | amd64, native package | 89.5 MB | [`ReitLauncher-2.2.0-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-amd64.deb) |
 | **Linux Flatpak** | `.flatpak` | x86_64, sandboxed bundle | 80.9 MB | [`ReitLauncher-2.2.0-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.flatpak) |
 | **Linux Archive** | `.tar.gz` | x64, manual unpack | 113.9 MB | [`ReitLauncher-2.2.0-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x64.tar.gz) |
 

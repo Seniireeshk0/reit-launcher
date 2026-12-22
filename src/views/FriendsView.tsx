@@ -276,6 +276,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   const [draftText, setDraftText] = useState('');
   const [sending, setSending] = useState(false);
   const [installingMsgId, setInstallingMsgId] = useState<string | null>(null);
+  const installingModpackRef = useRef(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [selectedGiftItem, setSelectedGiftItem] = useState<GiftCatalogItem>(GIFT_CATALOG[0]);
@@ -987,7 +988,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             : 'vanilla';
         const linked =
           instances.find((i) => i.notes?.includes(`hostedServerId:${selectedSrv.id}`)) ||
-          instances.find((i) => i.version === selectedSrv.version && i.loader === targetLoader);
+          instances.find((i) => i.id === `srv-pack-${selectedSrv.id}`);
         if (linked) inst = linked;
         else if (window.obsidianAPI?.server?.syncClientModpack) {
           const explicitPackId = `srv-pack-${selectedSrv.id}`;
@@ -998,8 +999,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               versionType: 'release',
               loader: targetLoader,
               ramMb: Math.max(2048, selectedSrv.ramMb || 4096),
-              width: 1920,
-              height: 1080,
+              width: 1280,
+              height: 720,
               jvmArgs: '',
               notes: `hostedServerId:${selectedSrv.id}`
             },
@@ -1018,8 +1019,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             versionType: 'release',
             loader: targetLoader,
             ramMb: Math.max(2048, selectedSrv.ramMb || 4096),
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             jvmArgs: '',
             modsCount: 0,
             lastPlayed: null,
@@ -1029,8 +1030,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
         if (window.obsidianAPI?.server) {
           const st = await window.obsidianAPI.server.status().catch(() => null);
+          let serverReady = Boolean(st?.running && st?.ready && (!st.serverId || st.serverId === selectedSrv.id));
           if (!st?.running || st.serverId !== selectedSrv.id) {
-            toast.info(tr(lang, { ru: `Запускаем сервер «${selectedSrv.name}»…`, uk: `Запускаємо сервер «${selectedSrv.name}»…`, en: `Starting "${selectedSrv.name}"…` }));
+            toast.info(
+              tr(lang, {
+                ru: `Запускаем сервер «${selectedSrv.name}» и ждём полной загрузки…`,
+                uk: `Запускаємо сервер «${selectedSrv.name}» і чекаємо повного запуску…`,
+                en: `Starting "${selectedSrv.name}" and waiting until ready…`
+              })
+            );
             const started = await window.obsidianAPI.server.start({
               serverId: selectedSrv.id,
               software: selectedSrv.software,
@@ -1045,24 +1053,58 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               toast.error(started.error);
               return;
             }
+            serverReady = false;
           }
-          let ts = await window.obsidianAPI.server.tunnelStatus().catch(() => null);
-          if (!ts?.running || !ts.directAddress) {
-            toast.info(tr(lang, { ru: 'Включаем Ree Connect для друга…', uk: 'Вмикаємо Ree Connect для друга…', en: 'Starting Ree Connect tunnel…' }));
-            const tun = await window.obsidianAPI.server.startTunnel({
-              port: srvPort,
-              mode: 'pinggy',
-              gameDir
-            });
-            if (tun?.ok && tun.directAddress) {
-              cleanAddr = tun.directAddress;
-              setInviteIp(tun.directAddress);
-            } else if (tun?.error) {
-              toast.warning(`Ree Connect: ${tun.error}`);
+          if (!serverReady && window.obsidianAPI.server.waitReady) {
+            toast.info(
+              tr(lang, {
+                ru: 'Сервер загружается — Ree Connect включится автоматически после запуска…',
+                uk: 'Сервер завантажується — Ree Connect увімкнеться автоматично після запуску…',
+                en: 'Server is booting — Ree Connect will start once ready…'
+              })
+            );
+            const waitRes = await window.obsidianAPI.server.waitReady({ timeoutMs: 180000, serverId: selectedSrv.id }).catch(() => null);
+            if (!waitRes?.ok) {
+              toast.error(
+                waitRes?.error ||
+                  tr(lang, {
+                    ru: 'Сервер не смог запуститься. Проверьте консоль сервера.',
+                    uk: 'Сервер не зміг запуститися. Перевірте консоль сервера.',
+                    en: 'Server failed to start. Check server console.'
+                  })
+              );
+              return;
             }
-          } else if (ts.directAddress) {
-            cleanAddr = ts.directAddress;
-            setInviteIp(ts.directAddress);
+            serverReady = true;
+          }
+          if (serverReady) {
+            let ts = await window.obsidianAPI.server.tunnelStatus().catch(() => null);
+            if (!ts?.running || !ts.directAddress) {
+              toast.info(tr(lang, { ru: 'Включаем Ree Connect для друга…', uk: 'Вмикаємо Ree Connect для друга…', en: 'Starting Ree Connect tunnel…' }));
+              const tun = await window.obsidianAPI.server.startTunnel({
+                port: srvPort,
+                mode: 'pinggy',
+                gameDir
+              });
+              if (tun?.ok && tun.directAddress) {
+                cleanAddr = tun.directAddress;
+                setInviteIp(tun.directAddress);
+              } else {
+                toast.error(
+                  tun?.error
+                    ? `Ree Connect: ${tun.error}`
+                    : tr(lang, {
+                        ru: 'Не удалось запустить Ree Connect — приглашение отменено.',
+                        uk: 'Не вдалося запустити Ree Connect — запрошення скасовано.',
+                        en: 'Failed to start Ree Connect — invite cancelled.'
+                      })
+                );
+                return;
+              }
+            } else if (ts.directAddress) {
+              cleanAddr = ts.directAddress;
+              setInviteIp(ts.directAddress);
+            }
           }
         }
       }
@@ -1096,6 +1138,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
   };
 
   const installSharedModpack = async (msgId: string, pack: ModpackSharePayload, autoLaunchServer?: string) => {
+    if (installingModpackRef.current) return;
+    installingModpackRef.current = true;
     const safeAddr = isValidServerAddress(autoLaunchServer) ? autoLaunchServer!.trim() : undefined;
     if (safeAddr && onAddServer) {
       onAddServer({
@@ -1122,8 +1166,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             loader: pack.loader || 'fabric',
             loaderVersion: pack.loaderVersion,
             ramMb: Math.min(32768, Math.max(1024, Number(pack.ramMb) || 4096)),
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             jvmArgs: '',
             modsCount: 0,
             lastPlayed: null,
@@ -1138,8 +1182,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             loader: targetInst.loader,
             loaderVersion: targetInst.loaderVersion,
             ramMb: targetInst.ramMb,
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             jvmArgs: ''
           },
           targetId
@@ -1147,6 +1191,34 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
       }
 
       const targetDir = getInstanceDir(gameDir, targetInst);
+      const modItems = pack.mods || [];
+
+      // If updating an existing managed/shared/server pack with a non-empty list, remove mods deleted by the host BEFORE checking/downloading
+      const isManagedPack = Boolean(
+        existing &&
+          (existing.id.startsWith('shared-') ||
+            existing.id.startsWith('srv-pack-') ||
+            existing.notes?.includes('hostedServerId:'))
+      );
+      const hasDesiredMods = Array.isArray(pack.mods) && pack.mods.some((m) => (m.subDir || 'mods') === 'mods');
+      let removedCount = 0;
+      if (isManagedPack && hasDesiredMods && window.obsidianAPI?.tools?.reconcileInstanceMods) {
+        const desiredFileNames = modItems
+          .filter((m) => (m.subDir || 'mods') === 'mods' && m.fileName)
+          .map((m) => String(m.fileName));
+        const desiredProjectIds = modItems
+          .filter((m) => (m.subDir || 'mods') === 'mods' && m.projectId)
+          .map((m) => String(m.projectId));
+        const rec = await window.obsidianAPI.tools
+          .reconcileInstanceMods({
+            instanceDir: targetDir,
+            desiredFileNames,
+            desiredProjectIds
+          })
+          .catch(() => null);
+        removedCount = rec?.removedCount || 0;
+      }
+
       // Verify which mods/packs are ALREADY installed on disk so re-joining only downloads missing files
       const existingModsList = await listInstanceMods(gameDir, targetInst).catch(() => []);
       const existingFileSet = new Set(existingModsList.map((m) => m.fileName.replace(/\.disabled$/i, '').toLowerCase()));
@@ -1162,7 +1234,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
       let installedCount = 0;
       let skippedCount = 0;
-      const modItems = pack.mods || [];
       let modCursor = 0;
       const installWorker = async () => {
         while (modCursor < modItems.length) {
@@ -1178,6 +1249,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
             skippedCount += 1;
             continue;
           }
+          // Reserve synchronously before awaiting so parallel workers never install duplicates
+          if (sub === 'mods') {
+            if (cleanName) existingFileSet.add(cleanName);
+            if (cleanPid) existingProjectSet.add(cleanPid);
+          } else if (sub === 'resourcepacks' && cleanName) {
+            existingResSet.add(cleanName);
+          } else if (sub === 'shaderpacks' && cleanName) {
+            existingShdSet.add(cleanName);
+          }
           try {
             if (item.url && isAllowedModAssetUrl(item.url) && isSafeFileName(item.fileName)) {
               await installAssetToInstance(gameDir, targetInst, sub, {
@@ -1188,7 +1268,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 mcVersion: targetInst.version,
                 loader: targetInst.loader
               });
-              if (sub === 'mods' && cleanName) existingFileSet.add(cleanName);
               installedCount += 1;
               continue;
             }
@@ -1203,6 +1282,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               pid = hits[0]?.project_id;
             }
             if (pid) {
+              const pidLow = String(pid).toLowerCase();
+              if (sub === 'mods' && !cleanPid && existingProjectSet.has(pidLow)) {
+                skippedCount += 1;
+                continue;
+              }
+              if (sub === 'mods') existingProjectSet.add(pidLow);
               const file = await resolveModrinthFile(
                 pid,
                 targetInst.version,
@@ -1210,11 +1295,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               );
               if (file) {
                 const fLow = file.fileName.toLowerCase();
-                if (sub === 'mods' && existingFileSet.has(fLow)) {
+                if (sub === 'mods' && fLow !== cleanName && existingFileSet.has(fLow)) {
                   skippedCount += 1;
                   continue;
                 }
                 if (sub === 'mods') {
+                  existingFileSet.add(fLow);
                   await installModToInstance(gameDir, targetInst, {
                     ...file,
                     projectId: pid,
@@ -1222,7 +1308,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                     mcVersion: targetInst.version,
                     loader: targetInst.loader
                   });
-                  existingFileSet.add(fLow);
                 } else {
                   await installAssetToInstance(gameDir, targetInst, sub, file);
                 }
@@ -1230,7 +1315,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
               }
             }
           } catch {
-            // skip failed optional mod cleanly
+            // Release reservation on error so another retry can install it
+            if (sub === 'mods') {
+              if (cleanName) existingFileSet.delete(cleanName);
+              if (cleanPid) existingProjectSet.delete(cleanPid);
+            } else if (sub === 'resourcepacks' && cleanName) {
+              existingResSet.delete(cleanName);
+            } else if (sub === 'shaderpacks' && cleanName) {
+              existingShdSet.delete(cleanName);
+            }
           }
         }
       };
@@ -1249,22 +1342,37 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         depCount = depRes?.installedDeps?.length || 0;
       }
 
+      // Sync shared game settings (controls/FOV/audio/lang) and write server directly into servers.dat
+      if (window.obsidianAPI?.tools?.syncGameOptions) {
+        await window.obsidianAPI.tools.syncGameOptions({ gameDir, targetInstanceDir: targetDir }).catch(() => {});
+      }
+      if (safeAddr && window.obsidianAPI?.tools?.upsertInstanceServer) {
+        await window.obsidianAPI.tools
+          .upsertInstanceServer({
+            instanceDir: targetDir,
+            name: String(pack.name || safeAddr).slice(0, 48),
+            ip: safeAddr
+          })
+          .catch(() => {});
+      }
+
       const finalMods = await listInstanceMods(gameDir, targetInst).catch(() => []);
       onModsChanged?.(targetId, finalMods.length);
 
+      const remSuffix = removedCount > 0 ? ` · удалено ${removedCount}` : '';
       toast.success(
         tr(lang, {
           ru:
-            installedCount + depCount > 0
-              ? `Сборка «${targetInst.name}» проверена: докачано ${installedCount} мод(ов)${depCount ? ` + ${depCount} зав.` : ''}${safeAddr ? ' · сервер добавлен' : ''}!`
+            installedCount + depCount + removedCount > 0
+              ? `Сборка «${targetInst.name}» проверена: докачано ${installedCount} мод(ов)${depCount ? ` + ${depCount} зав.` : ''}${remSuffix}${safeAddr ? ' · сервер добавлен' : ''}!`
               : `Сборка «${targetInst.name}» уже полностью скачана (${skippedCount})${safeAddr ? ' · сервер добавлен' : ''}!`,
           uk:
-            installedCount + depCount > 0
-              ? `Збірку «${targetInst.name}» перевірено: довантажено ${installedCount} мод(ів)${depCount ? ` + ${depCount} зал.` : ''}${safeAddr ? ' · сервер додано' : ''}!`
+            installedCount + depCount + removedCount > 0
+              ? `Збірку «${targetInst.name}» перевірено: довантажено ${installedCount} мод(ів)${depCount ? ` + ${depCount} зал.` : ''}${removedCount > 0 ? ` · видалено ${removedCount}` : ''}${safeAddr ? ' · сервер додано' : ''}!`
               : `Збірку «${targetInst.name}» уже повністю завантажено (${skippedCount})${safeAddr ? ' · сервер додано' : ''}!`,
           en:
-            installedCount + depCount > 0
-              ? `Pack "${targetInst.name}" verified: downloaded ${installedCount} mod(s)${depCount ? ` + ${depCount} deps` : ''}!`
+            installedCount + depCount + removedCount > 0
+              ? `Pack "${targetInst.name}" synced: +${installedCount} mod(s)${depCount ? ` + ${depCount} deps` : ''}${removedCount > 0 ? ` · -${removedCount} old` : ''}!`
               : `Pack "${targetInst.name}" is complete (${skippedCount} mods)!`
         })
       );
@@ -1272,6 +1380,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
         onPlayInstance(targetId, safeAddr);
       }
     } finally {
+      installingModpackRef.current = false;
       setInstallingMsgId(null);
     }
   };
@@ -2085,7 +2194,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                             </span>
                           </div>
 
-                          {msg.gift.note && <div className="ree-tg-gift-note">«{msg.gift.note}»</div>}
+                          {msg.gift.note && <div className="ree-tg-gift-note" style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>«{msg.gift.note}»</div>}
 
                           {timeStr && (
                             <div className="ree-tg-gift-time tabular">
@@ -2103,6 +2212,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                         style={{
                           alignSelf: isMine ? 'flex-end' : 'flex-start',
                           maxWidth: '80%',
+                          minWidth: 0,
                           display: 'flex',
                           alignItems: 'flex-end',
                           gap: 8,
@@ -2124,10 +2234,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 6,
-                            minWidth: 0
+                            minWidth: 0,
+                            maxWidth: '100%',
+                            overflow: 'hidden'
                           }}
                         >
-                        {msg.kind === 'text' && <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap' }}>{msg.text}</div>}
+                        {msg.kind === 'text' && (
+                          <div
+                            style={{
+                              fontSize: 13.5,
+                              whiteSpace: 'pre-wrap',
+                              overflowWrap: 'anywhere',
+                              wordBreak: 'break-word'
+                            }}
+                          >
+                            {msg.text}
+                          </div>
+                        )}
 
                         {msg.kind === 'image' && isSafeRasterDataUrl(msg.imageDataUrl) && (
                           <img src={msg.imageDataUrl} alt="Shared" style={{ maxWidth: 280, maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} />
@@ -2137,13 +2260,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
                               {msg.kind === 'invite' ? <Gamepad2 size={15} style={{ color: 'var(--lime)' }} /> : <Package size={15} style={{ color: 'var(--violet-soft)' }} />}
-                              <span>
+                              <span style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                                 {msg.kind === 'invite'
                                   ? tr(lang, { ru: `Приглашение в игру: ${msg.modpack.name}`, uk: `Запрошення в гру: ${msg.modpack.name}`, en: `Game Invite: ${msg.modpack.name}` })
                                   : tr(lang, { ru: `Сборка: ${msg.modpack.name}`, uk: `Збірка: ${msg.modpack.name}`, en: `Modpack: ${msg.modpack.name}` })}
                               </span>
                             </div>
-                            <div className="panel-meta mono" style={{ fontSize: 11.5 }}>
+                            <div className="panel-meta mono" style={{ fontSize: 11.5, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                               MC {msg.modpack.mcVersion} · {msg.modpack.loader} · {msg.modpack.mods?.length || 0} мод(ов)
                               {msg.serverAddress && isValidServerAddress(msg.serverAddress) ? ` · IP: ${msg.serverAddress}` : ''}
                             </div>

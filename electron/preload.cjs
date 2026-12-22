@@ -119,6 +119,8 @@ contextBridge.exposeInMainWorld('obsidianAPI', {
     installPvpPack: (payload) => ipcRenderer.invoke('tools:installPvpPack', payload),
     diagnoseCrash: (payload) => ipcRenderer.invoke('tools:diagnoseCrash', payload),
     syncGameOptions: (payload) => ipcRenderer.invoke('tools:syncGameOptions', payload),
+    upsertInstanceServer: (payload) => ipcRenderer.invoke('tools:upsertInstanceServer', payload),
+    reconcileInstanceMods: (payload) => ipcRenderer.invoke('tools:reconcileInstanceMods', payload),
     onServerLog: (cb) => subscribe('tools:serverLog', cb),
     onServerStatus: (cb) => subscribe('tools:serverStatus', cb)
   },
@@ -143,6 +145,7 @@ contextBridge.exposeInMainWorld('obsidianAPI', {
     stop: () => ipcRenderer.invoke('server:stop'),
     command: (cmd) => ipcRenderer.invoke('server:command', cmd),
     status: () => ipcRenderer.invoke('server:status'),
+    waitReady: (payload) => ipcRenderer.invoke('server:waitReady', payload),
     deleteDir: (payload) => ipcRenderer.invoke('server:deleteDir', payload),
     startTunnel: (payload) => ipcRenderer.invoke('server:startTunnel', payload),
     stopTunnel: () => ipcRenderer.invoke('server:stopTunnel'),

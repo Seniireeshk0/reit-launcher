@@ -2827,7 +2827,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
           jvmArgs: target.jvmArgs || state.settings.defaultJvmArgs,
           serverAddress,
           quickPlayWorld,
-          syncGameOptions: Boolean(state.settings.syncGameOptions),
+          syncGameOptions: state.settings.syncGameOptions !== false,
           bedrockMode: target.bedrockMode,
           customExePath: target.customExePath
         });
@@ -2881,6 +2881,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
           };
         });
       } catch (err) {
+        if (myEpoch !== launchEpochRef.current || cancelledLaunchRef.current) return;
         setLaunchProgress({ phase: 'idle', percent: 0, label: '' });
         toast.error(err instanceof Error ? err.message : 'Launch failed');
         window.obsidianAPI.window.showFromTray?.();
@@ -2992,7 +2993,7 @@ const ACCENT_PRESET_COLORS: Record<string, [string, string]> = {
       settings: {
         closeOnLaunch: Boolean(state.settings.closeOnLaunch),
         restoreOnGameExit: state.settings.restoreOnGameExit !== false,
-        minimizeToTrayOnClose: Boolean(state.settings.minimizeToTrayOnClose),
+        minimizeToTrayOnClose: state.settings.minimizeToTrayOnClose !== false,
         fullscreen: Boolean(state.settings.fullscreen),
         showConsoleOnLaunch: Boolean(state.settings.showConsoleOnLaunch),
         skipIntroAnimation: Boolean(state.settings.skipIntroAnimation),

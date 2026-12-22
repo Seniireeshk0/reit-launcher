@@ -6,53 +6,61 @@
   <title>Reit Call</title>
   <style>
     :root {
-      --bg-surface: rgba(16, 16, 22, 0.98);
-      --bg-elevated: #22222c;
-      --border-subtle: rgba(255, 255, 255, 0.14);
-      --ink-primary: #f5f5f8;
-      --ink-secondary: #b4b4c0;
+      --bg-surface: #0c0c10;
+      --bg-elevated: #15151d;
+      --border-outer: rgba(255, 255, 255, 0.09);
+      --ink-primary: #f4f4f7;
+      --ink-secondary: #a1a1b0;
       --accent: #8ace00;
-      --accent-soft: #9be010;
-      --accept: #22c55e;
-      --accept-hover: #16a34a;
-      --decline: #ef4444;
+      --accent-hover: #9be010;
+      --accent-ink: #09090c;
+      --decline-bg: #2b1318;
+      --decline-ink: #f87171;
       --decline-hover: #dc2626;
-      --shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
+      --shadow: 0 22px 48px rgba(0, 0, 0, 0.65);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
     :root[data-surface='amoled'] {
-      --bg-surface: rgba(5, 5, 8, 0.99);
-      --bg-elevated: #14141a;
+      --bg-surface: #050507;
+      --bg-elevated: #101016;
     }
     :root[data-surface='gray'] {
-      --bg-surface: rgba(34, 38, 46, 0.98);
-      --bg-elevated: #2d323c;
+      --bg-surface: #1e222a;
+      --bg-elevated: #282d37;
     }
     :root[data-surface='white'] {
-      --bg-surface: rgba(255, 255, 255, 0.98);
-      --bg-elevated: #eef0f4;
-      --border-subtle: rgba(15, 23, 42, 0.14);
-      --ink-primary: #111827;
-      --ink-secondary: #4b5563;
+      --bg-surface: #f7f7f5;
+      --bg-elevated: #eceee9;
+      --border-outer: rgba(15, 23, 42, 0.12);
+      --ink-primary: #0f1115;
+      --ink-secondary: #525866;
       --accent: #5a8f00;
-      --accent-soft: #4d7c0f;
-      --shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+      --accent-hover: #4d7c0f;
+      --accent-ink: #ffffff;
+      --decline-bg: #fee2e2;
+      --decline-ink: #b91c1c;
+      --decline-hover: #dc2626;
+      --shadow: 0 18px 40px rgba(15, 23, 42, 0.24);
     }
     :root[data-theme='amethyst'] {
-      --accent: #a855f7;
-      --accent-soft: #c084fc;
+      --accent: #7732eb;
+      --accent-hover: #8c4df5;
+      --accent-ink: #ffffff;
     }
     :root[data-theme='cyan'] {
       --accent: #00c8ff;
-      --accent-soft: #38d9ff;
+      --accent-hover: #38d9ff;
+      --accent-ink: #09090c;
     }
     :root[data-surface='white'][data-theme='amethyst'] {
-      --accent: #7c22ce;
-      --accent-soft: #6b21a8;
+      --accent: #6d28d9;
+      --accent-hover: #5b21b6;
+      --accent-ink: #ffffff;
     }
     :root[data-surface='white'][data-theme='cyan'] {
       --accent: #0284c7;
-      --accent-soft: #0369a1;
+      --accent-hover: #0369a1;
+      --accent-ink: #ffffff;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -71,87 +79,95 @@
       justify-content: center;
     }
     .card {
+      position: relative;
       width: 100%;
-      border-radius: 18px;
+      border-radius: 12px;
       background: var(--bg-surface);
-      border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
+      border: 1px solid var(--border-outer);
+      border-top: 3px solid var(--accent);
       box-shadow: var(--shadow);
-      padding: 16px 18px 18px;
+      padding: 14px 18px 18px;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 12px;
       color: var(--ink-primary);
       opacity: 0;
-      transform: scale(0.94);
+      transform: translateY(6px) scale(0.97);
       transition: opacity 180ms var(--ease), transform 220ms var(--ease);
     }
     .card.visible {
       opacity: 1;
-      transform: scale(1);
+      transform: translateY(0) scale(1);
     }
     .drag-header {
       width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       -webkit-app-region: drag;
     }
     .pill {
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--accent-soft);
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
-      border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-      padding: 3px 9px;
-      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
     }
     .timer {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--ink-secondary);
       font-variant-numeric: tabular-nums;
     }
     .av-ring {
       position: relative;
-      width: 72px;
-      height: 72px;
+      width: 64px;
+      height: 64px;
       display: grid;
       place-items: center;
     }
-    .av-ring::before,
-    .av-ring::after {
+    .av-ring::before {
       content: '';
       position: absolute;
-      inset: 0;
+      inset: -2px;
       border-radius: 50%;
-      border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      border: 2px solid var(--accent);
       opacity: 0;
-      animation: pulseRing 1.9s ease-out infinite;
     }
-    .av-ring::after {
-      animation-delay: 0.95s;
+    @media (prefers-reduced-motion: no-preference) {
+      .av-ring::before {
+        animation: subtlePulse 2.2s ease-out infinite;
+      }
     }
-    @keyframes pulseRing {
-      0% { transform: scale(0.86); opacity: 0.72; }
-      100% { transform: scale(1.28); opacity: 0; }
+    @keyframes subtlePulse {
+      0% { transform: scale(0.92); opacity: 0.48; }
+      100% { transform: scale(1.18); opacity: 0; }
     }
     .av {
       position: relative;
       z-index: 1;
-      width: 60px;
-      height: 60px;
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
       background: var(--bg-elevated);
       border: 2px solid var(--accent);
-      color: var(--accent-soft);
+      color: var(--ink-primary);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 800;
-      font-size: 21px;
+      font-weight: 700;
+      font-size: 20px;
       overflow: hidden;
     }
     .av img {
@@ -162,56 +178,79 @@
     }
     .who {
       text-align: center;
-      max-width: 100%;
+      width: 100%;
+      min-width: 0;
     }
     .name {
-      font-size: 17px;
-      font-weight: 800;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
       color: var(--ink-primary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 300px;
     }
     .sub {
       margin-top: 2px;
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--ink-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .btns {
-      margin-top: 4px;
+      margin-top: 2px;
       width: 100%;
       display: flex;
-      gap: 12px;
+      gap: 10px;
       -webkit-app-region: no-drag;
     }
     button.btn {
       flex: 1;
-      height: 42px;
-      border-radius: 12px;
+      height: 40px;
+      border-radius: 8px;
       border: 0;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 7px;
-      font-size: 13.5px;
+      font-family: inherit;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
-      color: #fff;
-      transition: transform 90ms var(--ease), background 140ms var(--ease);
+      transition: transform 110ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
     }
-    button.btn:active { transform: scale(0.96); }
-    button.acc { background: var(--accept); }
-    button.acc:hover { background: var(--accept-hover); }
-    button.dec { background: var(--decline); }
-    button.dec:hover { background: var(--decline-hover); }
+    button.btn:active { transform: scale(0.97); }
+    button.acc {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    button.acc:hover {
+      background: var(--accent-hover);
+    }
+    button.dec {
+      background: var(--decline-bg);
+      color: var(--decline-ink);
+    }
+    button.dec:hover {
+      background: var(--decline-hover);
+      color: #ffffff;
+    }
+    button.btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card, button.btn { transition: none; }
+      .av-ring::before { animation: none; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card" id="card">
       <div class="drag-header">
-        <span class="pill" id="callPill">VOICE CALL</span>
+        <span class="pill" id="callPill">Голосовой звонок</span>
         <span class="timer" id="timer">00:00</span>
       </div>
       <div class="av-ring">
@@ -223,11 +262,11 @@
       </div>
       <div class="btns">
         <button type="button" class="btn acc" id="acceptBtn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
           <span id="acceptLabel">Принять</span>
         </button>
         <button type="button" class="btn dec" id="declineBtn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
           <span id="declineLabel">Отклонить</span>
         </button>
       </div>

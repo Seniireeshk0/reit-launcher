@@ -324,13 +324,24 @@ interface ElectronAPI {
       ok: boolean;
       issues: { id: string; titleRu: string; titleUk: string; titleEn: string; adviceRu: string; adviceUk: string; adviceEn: string; autoFixable: boolean }[];
     }>;
-    syncGameOptions?: (payload: { gameDir?: string; sourceInstanceDir?: string }) => Promise<{
+    syncGameOptions?: (payload: { gameDir?: string; sourceInstanceDir?: string; targetInstanceDir?: string }) => Promise<{
       ok: boolean;
       updatedCount: number;
       keysCount?: number;
     }>;
+    upsertInstanceServer?: (payload: { instanceDir: string; name: string; ip: string }) => Promise<{
+      ok: boolean;
+      count?: number;
+      ip?: string;
+      error?: string;
+    }>;
+    reconcileInstanceMods?: (payload: { instanceDir: string; desiredFileNames: string[]; desiredProjectIds?: string[] }) => Promise<{
+      ok: boolean;
+      removedCount: number;
+      removedFiles: string[];
+    }>;
     onServerLog: (cb: (e: { level: 'INFO' | 'WARN' | 'ERROR'; text: string }) => void) => () => void;
-    onServerStatus: (cb: (e: { running: boolean; address?: string; serverId?: string; port?: number }) => void) => () => void;
+    onServerStatus: (cb: (e: { running: boolean; ready?: boolean; address?: string; serverId?: string; port?: number }) => void) => () => void;
   };
   bedrock?: {
     fetchVersions?: () => Promise<BedrockVersionItem[]>;
@@ -389,7 +400,8 @@ interface ElectronAPI {
     }) => Promise<{ lanIp?: string; localAddress?: string; port?: number; serverId?: string; error?: string }>;
     stop: () => Promise<boolean>;
     command: (cmd: string) => Promise<boolean>;
-    status: () => Promise<{ running: boolean; serverId?: string; address?: string; port?: number }>;
+    status: () => Promise<{ running: boolean; ready?: boolean; serverId?: string; address?: string; port?: number }>;
+    waitReady?: (payload?: { timeoutMs?: number; serverId?: string }) => Promise<{ ok: boolean; ready?: boolean; address?: string; port?: number; serverId?: string; error?: string }>;
     deleteDir: (payload: { serverId: string; gameDir?: string }) => Promise<{ ok: boolean }>;
     startTunnel: (payload: { port: number; gameDir?: string; mode?: 'pinggy' | 'playit' }) => Promise<{
       ok: boolean;

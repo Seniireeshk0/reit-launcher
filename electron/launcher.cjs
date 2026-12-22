@@ -4,7 +4,7 @@ const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
-const { app, shell } = require('electron');
+const { app, shell, screen } = require('electron');
 const security = require('./security.cjs');
 let _extract = null;
 const extract = (...args) => (_extract || (_extract = require('extract-zip')))(...args);
@@ -277,8 +277,55 @@ let launcherInstance = null;
 let cachedMojangManifest = null;
 let launchSeq = 0;
 let launchInProgress = false;
+let launchStartedAt = 0;
 let activeLocalSkinSrv = null;
 let activeHeadlessInstallers = 0;
+
+function isChildProcessAlive(child) {
+  if (!child || child.exitCode !== null || !child.pid) return false;
+  try {
+    process.kill(child.pid, 0);
+    return true;
+  } catch (err) {
+    return err && err.code === 'EPERM';
+  }
+}
+
+function assertSafeInstanceDir(instanceDir, { allowServers = false } = {}) {
+  if (typeof instanceDir !== 'string') {
+    throw new Error('Invalid instanceDir');
+  }
+  const trimmed = instanceDir.trim();
+  if (!trimmed || trimmed.includes('\0') || /^(?:\\\\|\/\/)/.test(trimmed)) {
+    throw new Error('Unsafe instanceDir blocked');
+  }
+  const resolved = path.resolve(trimmed);
+  const root = path.parse(resolved).root;
+  if (!resolved || resolved === root) {
+    throw new Error('Invalid instanceDir root');
+  }
+  const knownBases = [getDefaultGameDir(), lastActiveBaseDir].filter(Boolean);
+  for (const base of knownBases) {
+    const allowedRoots = allowServers
+      ? [path.join(path.resolve(base), 'instances'), path.join(path.resolve(base), 'servers')]
+      : [path.join(path.resolve(base), 'instances')];
+    for (const ar of allowedRoots) {
+      try {
+        const rel = path.relative(ar, resolved);
+        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+          return security.safeResolveInside(ar, rel, { allowBase: false });
+        }
+      } catch {}
+    }
+  }
+  // Support user-configured custom gameDir before first launch sets lastActiveBaseDir
+  const parentDir = path.dirname(resolved);
+  const parentName = path.basename(parentDir).toLowerCase();
+  if (parentName !== 'instances' && !(allowServers && parentName === 'servers')) {
+    throw new Error('instanceDir must be inside an instances directory');
+  }
+  return security.safeResolveInside(parentDir, path.basename(resolved), { allowBase: false });
+}
 
 function killProcessTree(child) {
   if (!child) return;
@@ -2104,10 +2151,17 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   });
 
   ipcMain.handle('mc:launch', async (_event, payload) => {
+    if (activeChild && !isChildProcessAlive(activeChild)) {
+      activeChild = null;
+    }
+    if (launchInProgress && !activeChild && launchStartedAt > 0 && Date.now() - launchStartedAt > 180000) {
+      launchInProgress = false;
+    }
     if (activeChild || launchInProgress) {
       return { ok: false, error: 'Minecraft already running' };
     }
     launchInProgress = true;
+    launchStartedAt = Date.now();
 
     const mySeq = ++launchSeq;
     const isCancelled = () => mySeq !== launchSeq;
@@ -2183,9 +2237,19 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
       }
     }
 
-    if (syncGameOptions && loader !== 'horizon') {
+    if (syncGameOptions !== false && loader !== 'horizon') {
       try {
-        instanceTools.syncGameOptionsAcrossInstances({ gameDir: baseDir });
+        instanceTools.syncGameOptionsAcrossInstances({ gameDir: baseDir, targetInstanceDir: instanceRoot });
+      } catch {
+        // non-fatal
+      }
+    }
+    if (serverAddress && loader !== 'horizon') {
+      try {
+        instanceTools.upsertServerInServersDat(instanceRoot, {
+          name: String(payload?.serverName || serverAddress).slice(0, 64),
+          ip: serverAddress
+        });
       } catch {
         // non-fatal
       }
@@ -2610,6 +2674,26 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
       const maxRam = Math.max(1024, Number(ramMb) || 4096);
       const minRam = Math.min(1024, maxRam);
 
+      const wantFullscreen = Boolean(fullscreen);
+      let winW = Number(width) || 1280;
+      let winH = Number(height) || 720;
+      if (!wantFullscreen) {
+        try {
+          const wa = screen.getPrimaryDisplay()?.workAreaSize;
+          if (wa && wa.width > 0 && wa.height > 0) {
+            const maxWinW = Math.max(854, wa.width - 64);
+            const maxWinH = Math.max(480, wa.height - 80);
+            if (winW >= wa.width - 16 && winH >= wa.height - 40) {
+              winW = Math.min(1280, maxWinW);
+              winH = Math.min(720, maxWinH);
+            } else {
+              winW = Math.min(winW, maxWinW);
+              winH = Math.min(winH, maxWinH);
+            }
+          }
+        } catch {}
+      }
+
       const opts = {
         authorization,
         root: instanceRoot,
@@ -2625,9 +2709,9 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
           min: `${minRam}M`
         },
         window: {
-          width: Number(width) || 1280,
-          height: Number(height) || 720,
-          fullscreen: Boolean(fullscreen)
+          width: winW,
+          height: winH,
+          fullscreen: wantFullscreen
         },
         overrides: {
           maxSockets: Math.max(1, Math.min(16, Number(maxConcurrentDownloads) || 4))
@@ -2677,7 +2761,17 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
         sendLog('ERROR', `[Reit] Ошибка запуска: ${failMsg}`);
         return { ok: false, error: failMsg };
       }
-      if (mySeq === launchSeq) activeChild = spawned;
+      if (mySeq === launchSeq) {
+        activeChild = spawned;
+        const clearIfCurrent = () => {
+          if (activeChild === spawned) activeChild = null;
+          if (mySeq === launchSeq) launchInProgress = false;
+        };
+        if (typeof spawned.once === 'function') {
+          spawned.once('exit', clearIfCurrent);
+          spawned.once('close', clearIfCurrent);
+        }
+      }
       return { ok: true };
     } catch (err) {
       if (typeof localSkinSrv !== 'undefined' && localSkinSrv) {
@@ -2749,8 +2843,13 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   });
 
   ipcMain.handle('mc:toggleMod', async (_event, { instanceDir, fileName }) => {
-    if (!instanceDir || typeof instanceDir !== 'string' || /^(\\\\|\/\/)/.test(instanceDir.trim())) return { ok: false };
-    const modsDir = path.join(path.resolve(instanceDir), 'mods');
+    let safeInstDir;
+    try {
+      safeInstDir = assertSafeInstanceDir(instanceDir);
+    } catch {
+      return { ok: false };
+    }
+    const modsDir = path.join(safeInstDir, 'mods');
     const safeName = security.sanitizeSingleSegment(fileName, '');
     if (!safeName) return { ok: false };
     if (security.isSystemSkinModName(safeName)) {
@@ -2773,8 +2872,13 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   });
 
   ipcMain.handle('mc:deleteMod', async (_event, { instanceDir, fileName }) => {
-    if (!instanceDir || typeof instanceDir !== 'string' || /^(\\\\|\/\/)/.test(instanceDir.trim())) return { ok: false };
-    const modsDir = path.join(path.resolve(instanceDir), 'mods');
+    let safeInstDir;
+    try {
+      safeInstDir = assertSafeInstanceDir(instanceDir);
+    } catch {
+      return { ok: false };
+    }
+    const modsDir = path.join(safeInstDir, 'mods');
     const safeName = security.sanitizeSingleSegment(fileName, '');
     if (!safeName) return { ok: false };
     if (security.isSystemSkinModName(safeName)) {
@@ -2794,7 +2898,8 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   ipcMain.handle('mc:installMod', async (event, { instanceDir, url, fileName, source, projectId, title, iconUrl, modVersion, mcVersion, loader, cfRequiredDeps } = {}) => {
     security.assertTrustedIpcEvent(event);
     security.assertTrustedModCdnUrl(url);
-    const modsDir = path.join(instanceDir, 'mods');
+    const safeInstDir = assertSafeInstanceDir(instanceDir);
+    const modsDir = path.join(safeInstDir, 'mods');
     const safeName = security.sanitizeSingleSegment(path.basename(String(fileName || '')), 'mod.jar');
     if (security.isBlockedExecutableName(safeName) || security.isSystemSkinModName(safeName) || security.isSystemSkinPackName(safeName)) {
       throw new Error(`Недопустимое имя файла мода: ${safeName}`);
@@ -2808,7 +2913,7 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
       });
     });
     send('mc:progress', { task: 1, total: 1, type: `mod-done:${safeName}` });
-    instanceTools.recordInstalledAssetSource(instanceDir, 'mods', safeName, {
+    instanceTools.recordInstalledAssetSource(safeInstDir, 'mods', safeName, {
       url,
       source,
       projectId,
@@ -2819,6 +2924,13 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
       loader
     });
     sendLog('INFO', `[Reit] Установлен мод ${safeName}`);
+    try {
+      instanceTools.deduplicateInstanceMods(safeInstDir, {
+        preferFileName: safeName,
+        projectId,
+        sendLog
+      });
+    } catch {}
 
     let installedDeps = [];
     const cleanLoader = String(loader || '').trim().toLowerCase();
@@ -2826,7 +2938,7 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
       try {
         const extraConfigPath = path.join(app.getPath('userData'), 'oauthConfig.json');
         const depRes = await instanceTools.ensureModDependencies({
-          instanceDir,
+          instanceDir: safeInstDir,
           mcVersion,
           loader: cleanLoader,
           extraConfigPath,
@@ -3130,9 +3242,10 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   });
 
   ipcMain.handle('tools:ensureDependencies', async (_event, payload) => {
+    const safeInstDir = assertSafeInstanceDir(payload?.instanceDir, { allowServers: true });
     const extraConfigPath = path.join(app.getPath('userData'), 'oauthConfig.json');
     return instanceTools.ensureModDependencies({
-      instanceDir: payload?.instanceDir,
+      instanceDir: safeInstDir,
       mcVersion: payload?.mcVersion,
       loader: payload?.loader,
       extraConfigPath,
@@ -3168,7 +3281,38 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
   ipcMain.handle('tools:syncGameOptions', async (_event, payload) => {
     return instanceTools.syncGameOptionsAcrossInstances({
       gameDir: payload?.gameDir || getDefaultGameDir(),
-      sourceInstanceDir: payload?.sourceInstanceDir || ''
+      sourceInstanceDir: payload?.sourceInstanceDir || '',
+      targetInstanceDir: payload?.targetInstanceDir || ''
+    });
+  });
+
+  ipcMain.handle('tools:upsertInstanceServer', async (_event, payload) => {
+    if (!payload?.instanceDir || !payload?.ip) return { ok: false, error: 'Invalid server payload' };
+    let safeInstDir;
+    try {
+      safeInstDir = assertSafeInstanceDir(payload.instanceDir);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid instanceDir' };
+    }
+    return instanceTools.upsertServerInServersDat(safeInstDir, {
+      name: payload?.name || payload.ip,
+      ip: payload.ip
+    });
+  });
+
+  ipcMain.handle('tools:reconcileInstanceMods', async (_event, payload) => {
+    if (!payload?.instanceDir) return { ok: false, removedCount: 0, removedFiles: [] };
+    let safeInstDir;
+    try {
+      safeInstDir = assertSafeInstanceDir(payload.instanceDir);
+    } catch (err) {
+      return { ok: false, removedCount: 0, removedFiles: [], error: err instanceof Error ? err.message : 'Invalid instanceDir' };
+    }
+    return instanceTools.reconcileInstanceMods({
+      instanceDir: safeInstDir,
+      desiredFileNames: Array.isArray(payload?.desiredFileNames) ? payload.desiredFileNames : [],
+      desiredProjectIds: Array.isArray(payload?.desiredProjectIds) ? payload.desiredProjectIds : [],
+      sendLog
     });
   });
 
@@ -3323,6 +3467,10 @@ function registerLauncherIpc(rawIpcMain, getMainWindow, getDefaultGameDir, focus
 
   ipcMain.handle('server:status', async () => {
     return serverManager.getServerStatus();
+  });
+
+  ipcMain.handle('server:waitReady', async (_event, payload) => {
+    return serverManager.waitForServerReady(payload?.timeoutMs || 180000, payload?.serverId);
   });
 
   ipcMain.handle('server:deleteDir', async (_event, payload) => {

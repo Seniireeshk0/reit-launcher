@@ -236,6 +236,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
 
   // Hosted server runtime & inspection state
   const [hostRunning, setHostRunning] = useState(false);
+  const [hostReady, setHostReady] = useState(false);
   const [runningServerId, setRunningServerId] = useState<string | null>(null);
   const [hostAddress, setHostAddress] = useState('');
   const [hostStarting, setHostStarting] = useState(false);
@@ -357,6 +358,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
       if (!alive) return;
       if (st?.running) {
         setHostRunning(true);
+        setHostReady(Boolean(st.ready));
         setRunningServerId(st.serverId || null);
         if (st.address) setHostAddress(st.address);
       }
@@ -374,6 +376,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
     });
     const u2 = window.obsidianAPI.tools.onServerStatus((st) => {
       setHostRunning(st.running);
+      setHostReady(Boolean(st.running && st.ready));
       setRunningServerId(st.running ? st.serverId || null : null);
       if (st.address) setHostAddress(st.address);
       if (!st.running) {
@@ -426,6 +429,16 @@ export const ServersView: React.FC<ServersViewProps> = ({
           ru: 'Сначала запустите сервер, затем включайте Ree Connect',
           uk: 'Спочатку запустіть сервер, а потім вмикайте Ree Connect',
           en: 'Start the server first before enabling Ree Connect'
+        })
+      );
+      return;
+    }
+    if (!hostReady) {
+      toast.warning(
+        tr(lang, {
+          ru: 'Дождитесь полной загрузки сервера перед включением Ree Connect',
+          uk: 'Дочекайтеся повного запуску сервера перед увімкненням Ree Connect',
+          en: 'Wait for the server to finish starting before enabling Ree Connect'
         })
       );
       return;
@@ -483,8 +496,8 @@ export const ServersView: React.FC<ServersViewProps> = ({
             versionType: 'release',
             loader: clientLoader,
             ramMb: Math.max(2048, activeServer.ramMb || 4096),
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             jvmArgs: '',
             notes: `hostedServerId:${activeServer.id}`
           },
@@ -511,8 +524,8 @@ export const ServersView: React.FC<ServersViewProps> = ({
         lastPlayed: '',
         playTimeMinutes: 0,
         ramMb: Math.max(2048, activeServer.ramMb || 4096),
-        width: 1920,
-        height: 1080,
+        width: 1280,
+        height: 720,
         jvmArgs: ''
       })
         .then((list) => list.length)
@@ -530,8 +543,8 @@ export const ServersView: React.FC<ServersViewProps> = ({
           lastPlayed: '',
           playTimeMinutes: 0,
           ramMb: Math.max(2048, activeServer.ramMb || 4096),
-          width: 1920,
-          height: 1080,
+          width: 1280,
+          height: 720,
           jvmArgs: '',
           notes: `hostedServerId:${activeServer.id}`
         });
@@ -615,14 +628,15 @@ export const ServersView: React.FC<ServersViewProps> = ({
         toast.error(res.error);
       } else {
         setHostRunning(true);
+        setHostReady(Boolean((res as { ready?: boolean }).ready));
         setRunningServerId(activeServer.id);
         setHostAddress(res.localAddress || `127.0.0.1:${activeServer.port}`);
         onServerHosted?.();
-        toast.success(
+        toast.info(
           tr(lang, {
-            ru: `Сервер запущен (${activeServer.software} ${activeServer.version}): ${res.localAddress}`,
-            uk: `Сервер запущено (${activeServer.software} ${activeServer.version}): ${res.localAddress}`,
-            en: `Server running: ${res.localAddress}`
+            ru: `Запуск сервера (${activeServer.software} ${activeServer.version})… Дождитесь статуса «Онлайн»`,
+            uk: `Запуск сервера (${activeServer.software} ${activeServer.version})… Дочекайтеся статусу «Онлайн»`,
+            en: `Starting server (${activeServer.software} ${activeServer.version})… Wait until Ready`
           })
         );
         scheduleInspect(1000);
@@ -1298,9 +1312,11 @@ export const ServersView: React.FC<ServersViewProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Server size={16} style={{ color: isThisServerRunning ? 'var(--lime)' : 'var(--ink-secondary)' }} />
                 <span style={{ fontWeight: 700, fontSize: 16 }}>{activeServer.name}</span>
-                <span className={`spec-chip ${isThisServerRunning ? 'lime' : ''}`} style={{ fontSize: 11 }}>
+                <span className={`spec-chip ${isThisServerRunning && hostReady ? 'lime' : ''}`} style={{ fontSize: 11 }}>
                   {isThisServerRunning
-                    ? tr(lang, { ru: 'Онлайн', uk: 'Онлайн', en: 'Online' })
+                    ? hostReady
+                      ? tr(lang, { ru: 'Онлайн', uk: 'Онлайн', en: 'Online' })
+                      : tr(lang, { ru: 'Запускается…', uk: 'Запускається…', en: 'Starting…' })
                     : tr(lang, { ru: 'Офлайн', uk: 'Офлайн', en: 'Offline' })}
                 </span>
                 <span className="spec-chip" style={{ fontSize: 11 }}>
@@ -1370,7 +1386,7 @@ export const ServersView: React.FC<ServersViewProps> = ({
               <button
                 type="button"
                 className={`btn ${tunnelRunning ? 'btn-danger-outline' : 'btn-primary'}`}
-                disabled={tunnelBusy || (!tunnelRunning && !isThisServerRunning)}
+                disabled={tunnelBusy || (!tunnelRunning && (!isThisServerRunning || !hostReady))}
                 title={
                   !tunnelRunning && !isThisServerRunning
                     ? tr(lang, {
@@ -1378,7 +1394,13 @@ export const ServersView: React.FC<ServersViewProps> = ({
                         uk: 'Спочатку запустіть сервер',
                         en: 'Start the server first'
                       })
-                    : undefined
+                    : !tunnelRunning && !hostReady
+                      ? tr(lang, {
+                          ru: 'Дождитесь полной загрузки сервера',
+                          uk: 'Дочекайтеся повного запуску сервера',
+                          en: 'Wait for the server to finish starting'
+                        })
+                      : undefined
                 }
                 onClick={handleToggleTunnel}
               >
@@ -1388,7 +1410,9 @@ export const ServersView: React.FC<ServersViewProps> = ({
                     ? tr(lang, { ru: 'Подключение…', uk: 'Підключення…', en: 'Connecting…' })
                     : tunnelRunning
                       ? tr(lang, { ru: 'Выкл. Ree Connect', uk: 'Вимк. Ree Connect', en: 'Stop Ree Connect' })
-                      : tr(lang, { ru: 'Ree Connect · Сделать публичный IP', uk: 'Ree Connect · Зробити публічний IP', en: 'Ree Connect · Make Public IP' })}
+                      : isThisServerRunning && !hostReady
+                        ? tr(lang, { ru: 'Ожидание запуска сервера…', uk: 'Очікування запуску сервера…', en: 'Waiting for server…' })
+                        : tr(lang, { ru: 'Ree Connect · Сделать публичный IP', uk: 'Ree Connect · Зробити публічний IP', en: 'Ree Connect · Make Public IP' })}
                 </span>
               </button>
 

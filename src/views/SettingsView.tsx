@@ -433,10 +433,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 role="switch"
-                aria-checked={Boolean(settings.syncGameOptions)}
-                className={`switch ${settings.syncGameOptions ? 'on' : ''}`}
+                aria-checked={settings.syncGameOptions !== false}
+                className={`switch ${settings.syncGameOptions !== false ? 'on' : ''}`}
                 onClick={() =>
-                  onUpdateSettings({ ...settings, syncGameOptions: !settings.syncGameOptions })
+                  onUpdateSettings({ ...settings, syncGameOptions: settings.syncGameOptions === false })
                 }
               >
                 <span className="switch-knob" />
@@ -679,8 +679,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 const [w, h] = e.target.value.split('x').map(Number);
                 onUpdateSettings({
                   ...settings,
-                  resolutionWidth: w || 1920,
-                  resolutionHeight: h || 1080
+                  resolutionWidth: w || 1280,
+                  resolutionHeight: h || 720
                 });
               }}
             >
@@ -753,12 +753,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               role="switch"
-              aria-checked={Boolean(settings.minimizeToTrayOnClose)}
-              className={`switch ${settings.minimizeToTrayOnClose ? 'on' : ''}`}
+              aria-checked={settings.minimizeToTrayOnClose !== false}
+              className={`switch ${settings.minimizeToTrayOnClose !== false ? 'on' : ''}`}
               onClick={() =>
                 onUpdateSettings({
                   ...settings,
-                  minimizeToTrayOnClose: !settings.minimizeToTrayOnClose
+                  minimizeToTrayOnClose: settings.minimizeToTrayOnClose === false
                 })
               }
             >

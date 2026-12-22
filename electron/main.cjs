@@ -398,7 +398,7 @@ function createWindow() {
       spellcheck: false,
       enableWebSQL: false,
       webgl: false,
-      backgroundThrottling: true
+      backgroundThrottling: false
     }
   });
 
@@ -1836,7 +1836,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   const ensureDmOverlay = () => {
     if (dmOverlayWin && !dmOverlayWin.isDestroyed()) return dmOverlayWin;
     dmOverlayWin = new BrowserWindow({
-      width: 376,
+      width: 384,
       height: 118,
       frame: false,
       transparent: true,
@@ -1881,7 +1881,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
   const ensureCallOverlay = () => {
     if (callOverlayWin && !callOverlayWin.isDestroyed()) return callOverlayWin;
     callOverlayWin = new BrowserWindow({
-      width: 368,
+      width: 360,
       height: 248,
       frame: false,
       transparent: true,
@@ -1998,7 +1998,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     };
     const win = ensureDmOverlay();
     const wa = getActiveWorkArea();
-    const w = 376;
+    const w = 384;
     const h = 118;
     win.setBounds({
       x: Math.round(wa.x + wa.width - w - 14),
@@ -2043,7 +2043,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     };
     const win = ensureCallOverlay();
     const wa = getActiveWorkArea();
-    const w = 368;
+    const w = 360;
     const h = 248;
     win.setBounds({
       x: Math.round(wa.x + wa.width - w - 18),

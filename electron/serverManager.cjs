@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const https = require('https');
+const net = require('net');
 const dns = require('dns');
 const { spawn } = require('child_process');
 const security = require('./security.cjs');
@@ -14,7 +15,46 @@ const getAdmZip = () => _AdmZip || (_AdmZip = require('adm-zip'));
 
 let activeServerChild = null;
 let serverStarting = false;
+let activeServerReady = false;
 let activeServerMeta = null;
+let readyProbeTimer = null;
+let readyProbeDelayTimer = null;
+let serverReadyWaiters = [];
+
+function clearReadyProbe() {
+  if (readyProbeDelayTimer) {
+    clearTimeout(readyProbeDelayTimer);
+    readyProbeDelayTimer = null;
+  }
+  if (readyProbeTimer) {
+    clearInterval(readyProbeTimer);
+    readyProbeTimer = null;
+  }
+}
+
+function settleServerReadyWaiters(result) {
+  const list = serverReadyWaiters.splice(0, serverReadyWaiters.length);
+  for (const fn of list) {
+    try { fn(result); } catch {}
+  }
+}
+
+function probeLocalTcpPort(port, timeoutMs = 800) {
+  return new Promise((resolve) => {
+    const sock = net.createConnection({ host: '127.0.0.1', port });
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { sock.destroy(); } catch {}
+      resolve(ok);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(true));
+    sock.once('error', () => finish(false));
+    sock.once('timeout', () => finish(false));
+  });
+}
 let activeTunnelChild = null;
 let tunnelStarting = false;
 let activeTunnelMeta = null;
@@ -914,12 +954,14 @@ function syncServerToClientModpack({ serverId, software, gameDir, instanceId }) 
   const serverManifest = instanceTools.readSourcesManifest(serverDir);
   const clientManifest = instanceTools.readSourcesManifest(instanceDir);
   const copied = [];
+  const serverJarNames = new Set();
 
   for (const d of fs.readdirSync(serverModsDir, { withFileTypes: true })) {
     if (!d.isFile() || !/\.jar$/i.test(d.name)) continue;
     if (isProtectedSkinAddon(serverModsDir, d.name)) continue;
     const safeName = security.sanitizeSingleSegment(d.name, '');
     if (!safeName || security.isBlockedExecutableName(safeName)) continue;
+    serverJarNames.add(safeName.toLowerCase());
     const srcPath = security.safeResolveInside(serverModsDir, safeName);
     const dstPath = security.safeResolveInside(clientModsDir, safeName);
     fs.copyFileSync(srcPath, dstPath);
@@ -929,8 +971,30 @@ function syncServerToClientModpack({ serverId, software, gameDir, instanceId }) 
       clientManifest[mKey] = { ...serverManifest[mKey], subDir: 'mods', fileName: safeName };
     }
   }
+  // Prune mods in linked client that were removed from server
+  const removed = [];
+  for (const d of fs.readdirSync(clientModsDir, { withFileTypes: true })) {
+    if (!d.isFile() || !/\.jar(\.disabled)?$/i.test(d.name)) continue;
+    if (security.isSystemSkinModName(d.name)) continue;
+    const cleanLower = d.name.replace(/\.disabled$/i, '').toLowerCase();
+    if (!serverJarNames.has(cleanLower)) {
+      try {
+        fs.rmSync(security.safeResolveInside(clientModsDir, d.name), { force: true });
+        delete clientManifest[`mods/${cleanLower}`];
+        removed.push(d.name);
+      } catch {}
+    }
+  }
   instanceTools.writeSourcesManifest(instanceDir, clientManifest);
-  return { ok: true, copiedCount: copied.length, fileNames: copied };
+  try {
+    const props = parseProperties(path.join(serverDir, 'server.properties'));
+    const srvPort = Number(props['server-port']) || 25565;
+    instanceTools.upsertServerInServersDat(instanceDir, {
+      name: String(props['motd'] || `Server :${srvPort}`).slice(0, 48),
+      ip: `127.0.0.1:${srvPort}`
+    });
+  } catch {}
+  return { ok: true, copiedCount: copied.length, removedCount: removed.length, fileNames: copied, removedFiles: removed };
 }
 
 async function installServerWorldFromUrl({ serverId, gameDir, url, fileName, mode = 'auto' }) {
@@ -1005,6 +1069,19 @@ async function startServer({ serverId, software, version, port, ramMb, onlineMod
       });
     }
 
+    if (['fabric', 'quilt', 'forge', 'neoforge'].includes(String(software || '').toLowerCase())) {
+      try {
+        await instanceTools.ensureModDependencies({
+          instanceDir: serverDir,
+          mcVersion: version || '1.21.4',
+          loader: String(software).toLowerCase(),
+          sendLog
+        });
+      } catch (err) {
+        sendLog?.('WARN', `[Server Deps] ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
     fs.writeFileSync(path.join(serverDir, 'eula.txt'), 'eula=true\n', 'utf8');
     const chosenPort = Number(port) || 25565;
     const propsPath = path.join(serverDir, 'server.properties');
@@ -1029,6 +1106,11 @@ async function startServer({ serverId, software, version, port, ramMb, onlineMod
 
     sendLog('INFO', `[Server] Запуск ${software || 'paper'} ${version} (${maxRam} MB, порт ${props['server-port']})…`);
 
+    const portAlreadyBound = await probeLocalTcpPort(chosenPort, 500);
+    if (portAlreadyBound) {
+      sendLog('WARN', `[Server] Порт ${chosenPort} уже занят другим процессом — готовность будет определяться только по логу сервера`);
+    }
+
     const spawnedServer = spawn(javaBin, finalArgs, {
       cwd: serverDir,
       windowsHide: true
@@ -1037,21 +1119,59 @@ async function startServer({ serverId, software, version, port, ramMb, onlineMod
 
     const lanIp = getLanIpv4();
     const address = `${lanIp}:${chosenPort}`;
-    activeServerMeta = { serverId, address, port: chosenPort, software, version };
-    sendStatus({ running: true, address, serverId });
+    activeServerReady = false;
+    activeServerMeta = { serverId, address, port: chosenPort, software, version, ready: false };
+    sendStatus({ running: true, ready: false, address, serverId });
+
+    const markServerReady = () => {
+      if (activeServerChild !== spawnedServer || activeServerReady) return;
+      clearReadyProbe();
+      activeServerReady = true;
+      if (activeServerMeta) activeServerMeta.ready = true;
+      sendLog('INFO', `[Server] Сервер полностью запущен и готов к подключению (${address})!`);
+      sendStatus({ running: true, ready: true, address, serverId });
+      settleServerReadyWaiters({ ok: true, ready: true, address, port: chosenPort, serverId });
+    };
+
+    // Fallback TCP probe (delayed 2.5s and skipped if port was already occupied) so modded/legacy servers without standard "Done (" log still mark ready
+    if (!portAlreadyBound) {
+      readyProbeDelayTimer = setTimeout(() => {
+        readyProbeDelayTimer = null;
+        if (activeServerChild !== spawnedServer || activeServerReady) return;
+        readyProbeTimer = setInterval(async () => {
+          if (activeServerChild !== spawnedServer || activeServerReady) {
+            clearReadyProbe();
+            return;
+          }
+          const ok = await probeLocalTcpPort(chosenPort, 900);
+          if (ok && activeServerChild === spawnedServer && !activeServerReady) {
+            markServerReady();
+          }
+        }, 1500);
+      }, 2500);
+    }
 
     let stoppedReported = false;
     const reportStopped = () => {
       if (stoppedReported) return;
       stoppedReported = true;
+      clearReadyProbe();
+      activeServerReady = false;
+      settleServerReadyWaiters({ ok: false, error: 'Сервер остановился во время запуска (проверьте консоль сервера)' });
       if (activeTunnelChild || tunnelDesiredState || tunnelReconnectTimer) {
         stopPublicTunnel(lastTunnelStatusSender);
       }
-      sendStatus({ running: false });
+      sendStatus({ running: false, ready: false });
     };
 
+    const READY_LINE_RE = /Done \(\d+(?:[.,]\d+)?s\)!|For help, type "help"|RCON running on|Timings Reset/i;
     spawnedServer.stdout.on('data', (d) => {
-      for (const line of String(d).split(/\r?\n/).filter(Boolean)) sendLog('INFO', `[Server] ${line}`);
+      for (const line of String(d).split(/\r?\n/).filter(Boolean)) {
+        sendLog('INFO', `[Server] ${line}`);
+        if (!activeServerReady && READY_LINE_RE.test(line)) {
+          markServerReady();
+        }
+      }
     });
     spawnedServer.stderr.on('data', (d) => {
       for (const line of String(d).split(/\r?\n/).filter(Boolean)) sendLog('WARN', `[Server] ${line}`);
@@ -1059,6 +1179,7 @@ async function startServer({ serverId, software, version, port, ramMb, onlineMod
     spawnedServer.on('error', (err) => {
       if (activeServerChild === spawnedServer) {
         activeServerChild = null;
+        activeServerReady = false;
         activeServerMeta = null;
       }
       sendLog('ERROR', `[Server] Не удалось запустить процесс: ${err?.message || err}`);
@@ -1067,20 +1188,29 @@ async function startServer({ serverId, software, version, port, ramMb, onlineMod
     spawnedServer.on('close', (code) => {
       if (activeServerChild === spawnedServer) {
         activeServerChild = null;
+        activeServerReady = false;
         activeServerMeta = null;
       }
       sendLog('INFO', `[Server] Сервер остановлен (код ${code})`);
       reportStopped();
     });
 
-    return { lanIp, localAddress: address, port: chosenPort, serverId };
+    return { lanIp, localAddress: address, port: chosenPort, serverId, ready: false };
+  } catch (err) {
+    clearReadyProbe();
+    activeServerReady = false;
+    settleServerReadyWaiters({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    throw err;
   } finally {
     serverStarting = false;
   }
 }
 
 function stopServerImmediate() {
+  clearReadyProbe();
+  activeServerReady = false;
   if (!activeServerChild) {
+    settleServerReadyWaiters({ ok: false, error: 'Сервер остановлен' });
     if (activeTunnelChild || tunnelDesiredState || tunnelReconnectTimer) {
       stopPublicTunnel(lastTunnelStatusSender);
     }
@@ -1089,6 +1219,7 @@ function stopServerImmediate() {
   const target = activeServerChild;
   activeServerChild = null;
   activeServerMeta = null;
+  settleServerReadyWaiters({ ok: false, error: 'Сервер остановлен' });
   if (activeTunnelChild || tunnelDesiredState || tunnelReconnectTimer) {
     stopPublicTunnel(lastTunnelStatusSender);
   }
@@ -1140,7 +1271,10 @@ function stopServer() {
         // ignore
       }
       activeServerChild = null;
+      activeServerReady = false;
       activeServerMeta = null;
+      clearReadyProbe();
+      settleServerReadyWaiters({ ok: false, error: 'Сервер остановлен' });
     }
   }, 3500);
   target.once('close', () => clearTimeout(forceTimer));
@@ -1161,9 +1295,39 @@ function sendServerCommand(command) {
   }
 }
 
+function waitForServerReady(timeoutMs = 180000, expectedServerId = '') {
+  if (!activeServerChild && !serverStarting) {
+    return Promise.resolve({ ok: false, error: 'Сервер не запущен' });
+  }
+  const wantId = String(expectedServerId || '').trim();
+  if (wantId && activeServerMeta?.serverId && activeServerMeta.serverId !== wantId) {
+    return Promise.resolve({ ok: false, error: 'Запущен другой сервер' });
+  }
+  if (activeServerChild && activeServerReady) {
+    return Promise.resolve({ ok: true, ready: true, ...(activeServerMeta || {}) });
+  }
+  const safeTimeout = Math.max(5000, Math.min(300000, Number(timeoutMs) || 180000));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const idx = serverReadyWaiters.indexOf(finish);
+      if (idx >= 0) serverReadyWaiters.splice(idx, 1);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      finish({ ok: false, error: 'Превышено время ожидания запуска сервера' });
+    }, safeTimeout);
+    serverReadyWaiters.push(finish);
+  });
+}
+
 function getServerStatus() {
   return {
     running: Boolean(activeServerChild),
+    ready: Boolean(activeServerChild && activeServerReady),
     ...(activeServerMeta || {})
   };
 }
@@ -1504,6 +1668,12 @@ async function startPublicTunnel({ port, gameDir, mode = 'pinggy', sendLog, send
     sendLog?.('WARN', `[Ree Connect] ${msg}`);
     return { ok: false, error: msg };
   }
+  if (!activeServerReady) {
+    tunnelDesiredState = null;
+    const msg = 'Дождитесь полной загрузки сервера перед включением Ree Connect';
+    sendLog?.('WARN', `[Ree Connect] ${msg}`);
+    return { ok: false, error: msg };
+  }
   if (sendTunnelStatus) lastTunnelStatusSender = sendTunnelStatus;
   if (activeTunnelChild && activeTunnelMeta?.directAddress) {
     return { ok: true, ...activeTunnelMeta };
@@ -1607,6 +1777,7 @@ module.exports = {
   stopServerImmediate,
   sendServerCommand,
   getServerStatus,
+  waitForServerReady,
   deleteServerDir,
   startPublicTunnel,
   stopPublicTunnel,

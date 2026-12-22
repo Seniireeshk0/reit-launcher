@@ -3126,6 +3126,26 @@ const KNOWN_MOD_DEP_ALIASES = {
   balm: 'MBAkmtvl',
   bookshelf: 'uy4Cnpcm',
   kotlinforforge: 'ordsPcFz',
+  kffmod: 'ordsPcFz',
+  kfflang: 'ordsPcFz',
+  mcpitanlibarch: 'uNRoUnGT',
+  mcpitanlib: 'uNRoUnGT',
+  fabric: 'P7dR8mSH',
+  fabric_api: 'P7dR8mSH',
+  cloth_config: '9s6osm5g',
+  cloth_config2: '9s6osm5g',
+  kiwi: 'ufdDoWPd',
+  libx: 'g85a31uR',
+  framework: 'rUgZvGzi',
+  iceberg: '5faXoLqX',
+  prism: '1OE8wbN0',
+  cupboard: 'Ym9f3J8U',
+  cristellib: 'cl223EMc',
+  octolib: 'RH2KUdsr',
+  valhelsia_core: '5p605d5C',
+  coroutil: 'rLLJ1OZM',
+  fusion: 'p19vrgc2',
+  athena: '8shC1gFX',
   citadel: 'jJfV67b1',
   patchouli: 'nU0bVIaL',
   qsl: 'qvIfYCYJ',
@@ -3185,6 +3205,35 @@ const KNOWN_MOD_DEP_CF_ALIASES = {
   curios: '309927',
   geckolib: '388172',
   geckolib3: '388172',
+  kotlinforforge: '351264',
+  kffmod: '351264',
+  kfflang: '351264',
+  mcpitanlibarch: '682213',
+  mcpitanlib: '682213',
+  architectury: '419699',
+  cloth_config: '348521',
+  cloth_config2: '348521',
+  patchouli: '306770',
+  balm: '531761',
+  bookshelf: '228525',
+  citadel: '331936',
+  moonlight: '499980',
+  selene: '499980',
+  placebo: '283644',
+  collective: '342584',
+  puzzleslib: '495476',
+  supermartijn642corelib: '454372',
+  supermartijn642configlib: '438332',
+  terrablender: '563928',
+  caelus: '308989',
+  playeranimator: '658587',
+  creativecore: '257814',
+  kiwi: '303657',
+  framework: '549225',
+  iceberg: '520110',
+  valhelsia_core: '416935',
+  coroutil: '237749',
+  cupboard: '326652',
   jei: '238222',
   resourcefulconfig: '714059',
   resourcefullib: '570073',
@@ -3227,7 +3276,12 @@ function readJarIdsAndDeps(fullPath) {
     const zip = new AdmZip(fullPath);
     const readEntryText = (name) => {
       const e = zip.getEntry(name);
-      return e && !e.isDirectory ? e.getData().toString('utf8') : '';
+      if (!e || e.isDirectory) return '';
+      const rawSize = Number(e.header?.size || 0);
+      if (rawSize > 2 * 1024 * 1024) return '';
+      const buf = e.getData();
+      if (!buf || buf.length > 2 * 1024 * 1024) return '';
+      return buf.toString('utf8');
     };
 
     const inspectFabricJson = (raw, isEmbedded) => {
@@ -3263,9 +3317,19 @@ function readJarIdsAndDeps(fullPath) {
             const entry = zip.getEntry(String(nested.file));
             if (!entry || entry.isDirectory) continue;
             try {
-              const innerZip = new AdmZip(entry.getData());
+              const nestedSize = Number(entry.header?.size || 0);
+              if (nestedSize > 25 * 1024 * 1024) {
+                const baseStem = path.basename(String(nested.file), '.jar').toLowerCase().replace(/[-_+]\d.*$/, '');
+                if (baseStem) embeddedIds.add(baseStem);
+                continue;
+              }
+              const nestedBuf = entry.getData();
+              if (!nestedBuf || nestedBuf.length > 25 * 1024 * 1024) continue;
+              const innerZip = new AdmZip(nestedBuf);
               const innerFabric = innerZip.getEntry('fabric.mod.json');
-              if (innerFabric) inspectFabricJson(innerFabric.getData().toString('utf8'), true);
+              if (innerFabric && !innerFabric.isDirectory && Number(innerFabric.header?.size || 0) <= 2 * 1024 * 1024) {
+                inspectFabricJson(innerFabric.getData().toString('utf8'), true);
+              }
               const baseStem = path.basename(String(nested.file), '.jar').toLowerCase().replace(/[-_+]\d.*$/, '');
               if (baseStem) embeddedIds.add(baseStem);
             } catch {
@@ -3306,6 +3370,19 @@ function readJarIdsAndDeps(fullPath) {
 
     const tomlRaw = readEntryText('META-INF/neoforge.mods.toml') || readEntryText('META-INF/mods.toml');
     if (tomlRaw) {
+      // Parse top-level modLoader language provider (e.g. kotlinforforge / kfflang / kffmod)
+      const headerRaw = tomlRaw.split(/\[\[/)[0] || '';
+      const mlMatch = headerRaw.match(/^\s*modLoader\s*=\s*["']([^"']+)["']/m);
+      if (mlMatch?.[1]) {
+        const rawLoader = mlMatch[1].trim().toLowerCase();
+        if (!['javafml', 'lowcodefml', 'fml', 'minecraft'].includes(rawLoader)) {
+          if (rawLoader === 'kotlinforforge' || rawLoader === 'kfflang' || rawLoader === 'kffmod') {
+            requiredDeps.add('kotlinforforge');
+          } else {
+            requiredDeps.add(rawLoader);
+          }
+        }
+      }
       // Parse [[mods]] blocks for self modIds
       const modBlocks = tomlRaw.split(/\[\[mods\]\]/i).slice(1);
       for (const blk of modBlocks) {
@@ -3397,11 +3474,19 @@ async function resolveModrinthProjectByModId(depId, mcVersion, loader) {
     });
     const res = await httpGetJson(`https://api.modrinth.com/v2/search?${qs.toString()}`);
     const hits = Array.isArray(res?.hits) ? res.hits : [];
-    const stripSuffix = (s) => normalizeModIdKey(s).replace(/(fabric|forge|neoforge|quilt|mod|api|lib)$/i, '');
+    const stripSuffix = (s) => normalizeModIdKey(s).replace(/(fabric|forge|neoforge|quilt|mod|api|lib|arch|core|common|client|server|shared|mc\d+)$/i, '');
     const exact = hits.find((h) => {
       const hs = normalizeModIdKey(h.slug);
       const ht = normalizeModIdKey(h.title);
-      return hs === normTarget || ht === normTarget || (stripSuffix(hs).length >= 4 && stripSuffix(hs) === stripSuffix(normTarget));
+      const sHs = stripSuffix(hs);
+      const sNorm = stripSuffix(normTarget);
+      return (
+        hs === normTarget ||
+        ht === normTarget ||
+        (sHs.length >= 4 && sHs === sNorm) ||
+        (hs.length >= 6 && normTarget.startsWith(hs)) ||
+        (normTarget.length >= 6 && hs.startsWith(normTarget))
+      );
     });
     if (exact?.project_id) return String(exact.project_id);
   } catch {}
@@ -3526,6 +3611,7 @@ async function installModrinthProjectSafe({ instanceDir, projectId, mcVersion, l
       ...(loader ? { loader: String(loader) } : {})
     });
     installedNames.push(safeName);
+    deduplicateInstanceMods(instanceDir, { preferFileName: safeName, projectId, sendLog });
     const depInfo = { projectId, fileName: safeName, title: projMeta?.title || safeName, iconUrl: projMeta?.icon_url || undefined };
     installedDeps.push(depInfo);
     sendLog?.('INFO', `[Deps] Автоустановлена зависимость: ${depInfo.title} (${safeName})`);
@@ -3600,6 +3686,7 @@ async function installCurseForgeDepsRecursive({ instanceDir, depIds, mcVersion, 
         loader
       });
       installedNames.push(safeName);
+      deduplicateInstanceMods(instanceDir, { preferFileName: safeName, projectId: `cf-${numId}`, sendLog });
       installedDeps.push({ projectId: `cf-${numId}`, fileName: safeName, title: projTitle, iconUrl: projIcon || undefined });
       sendLog?.('INFO', `[Deps] Автоустановлена зависимость (CurseForge): ${projTitle} (${safeName})`);
       if (resolved.requiredDeps?.length) {
@@ -3621,6 +3708,290 @@ async function installCurseForgeDepsRecursive({ instanceDir, depIds, mcVersion, 
   }
 }
 
+const GENERIC_DEDUP_MOD_IDS = new Set([
+  'examplemod', 'mod', 'core', 'api', 'lib', 'common', 'client', 'server', 'main', 'minecraft', 'fabric', 'forge', 'neoforge', 'quilt'
+]);
+
+function deduplicateInstanceMods(instanceDir, { preferFileName = '', projectId = '', sendLog = null } = {}) {
+  const removed = [];
+  try {
+    const modsDir = path.join(instanceDir, 'mods');
+    if (!fs.existsSync(modsDir)) return { ok: true, removedCount: 0, removedFiles: [] };
+    const manifest = readSourcesManifest(instanceDir);
+    const entries = [];
+    for (const d of fs.readdirSync(modsDir, { withFileTypes: true })) {
+      if (!d.isFile() || !/\.jar(\.disabled)?$/i.test(d.name)) continue;
+      if (security.isSystemSkinModName(d.name)) continue;
+      const fullPath = security.safeResolveInside(modsDir, d.name);
+      let mtimeMs = 0;
+      try { mtimeMs = fs.statSync(fullPath).mtimeMs || 0; } catch {}
+      const cleanLower = d.name.replace(/\.disabled$/i, '').toLowerCase();
+      const srcMeta = manifest[`mods/${cleanLower}`] || {};
+      const parsed = readJarIdsAndDeps(fullPath);
+      const primarySelfId = Array.from(parsed.selfIds).find((id) => id && id.length >= 3 && !GENERIC_DEDUP_MOD_IDS.has(id)) || '';
+      entries.push({
+        fileName: d.name,
+        cleanLower,
+        fullPath,
+        mtimeMs,
+        projectId: String(srcMeta.projectId || '').toLowerCase(),
+        primarySelfId: String(primarySelfId).toLowerCase()
+      });
+    }
+    const preferLower = String(preferFileName || '').replace(/\.disabled$/i, '').toLowerCase();
+    const removedSet = new Set();
+    const dedupByKey = (keyFn) => {
+      const groups = new Map();
+      for (const e of entries) {
+        if (removedSet.has(e.fileName)) continue;
+        const k = keyFn(e);
+        if (!k) continue;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(e);
+      }
+      for (const list of groups.values()) {
+        if (list.length <= 1) continue;
+        list.sort((a, b) => {
+          const aPref = preferLower && a.cleanLower === preferLower ? 1 : 0;
+          const bPref = preferLower && b.cleanLower === preferLower ? 1 : 0;
+          if (aPref !== bPref) return bPref - aPref;
+          const aEnabled = !a.fileName.toLowerCase().endsWith('.disabled') ? 1 : 0;
+          const bEnabled = !b.fileName.toLowerCase().endsWith('.disabled') ? 1 : 0;
+          if (aEnabled !== bEnabled) return bEnabled - aEnabled;
+          return b.mtimeMs - a.mtimeMs;
+        });
+        for (let i = 1; i < list.length; i += 1) {
+          const victim = list[i];
+          try {
+            fs.rmSync(victim.fullPath, { force: true });
+            removedSet.add(victim.fileName);
+            removed.push(victim.fileName);
+            delete manifest[`mods/${victim.cleanLower}`];
+            sendLog?.('INFO', `[Deps] Удалён дубликат мода: ${victim.fileName}`);
+          } catch {}
+        }
+      }
+    };
+    dedupByKey((e) => e.projectId);
+    dedupByKey((e) => e.primarySelfId);
+    if (projectId && preferLower) {
+      const pidLow = String(projectId).toLowerCase();
+      for (const e of entries) {
+        if (removedSet.has(e.fileName) || e.cleanLower === preferLower) continue;
+        if (e.projectId && e.projectId === pidLow) {
+          try {
+            fs.rmSync(e.fullPath, { force: true });
+            removedSet.add(e.fileName);
+            removed.push(e.fileName);
+            delete manifest[`mods/${e.cleanLower}`];
+            sendLog?.('INFO', `[Deps] Удалён дубликат мода: ${e.fileName}`);
+          } catch {}
+        }
+      }
+    }
+    if (removed.length > 0) {
+      writeSourcesManifest(instanceDir, manifest);
+    }
+  } catch {}
+  return { ok: true, removedCount: removed.length, removedFiles: removed };
+}
+
+function reconcileInstanceMods({ instanceDir, desiredFileNames = [], desiredProjectIds = [], sendLog = null } = {}) {
+  const modsDir = path.join(instanceDir, 'mods');
+  if (!fs.existsSync(modsDir)) return { ok: true, removedCount: 0, removedFiles: [] };
+  const wantFiles = new Set(
+    (Array.isArray(desiredFileNames) ? desiredFileNames : [])
+      .map((n) => String(n || '').replace(/\.disabled$/i, '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const wantPids = new Set(
+    (Array.isArray(desiredProjectIds) ? desiredProjectIds : [])
+      .map((p) => String(p || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const manifest = readSourcesManifest(instanceDir);
+  const removedFiles = [];
+  for (const d of fs.readdirSync(modsDir, { withFileTypes: true })) {
+    if (!d.isFile() || !/\.jar(\.disabled)?$/i.test(d.name)) continue;
+    if (security.isSystemSkinModName(d.name)) continue;
+    const cleanLower = d.name.replace(/\.disabled$/i, '').toLowerCase();
+    const meta = manifest[`mods/${cleanLower}`] || {};
+    const pidLow = String(meta.projectId || '').toLowerCase();
+    const keepByFile = wantFiles.has(cleanLower);
+    const keepByPid = pidLow && wantPids.has(pidLow);
+    if (!keepByFile && !keepByPid) {
+      try {
+        fs.rmSync(security.safeResolveInside(modsDir, d.name), { force: true });
+        delete manifest[`mods/${cleanLower}`];
+        removedFiles.push(d.name);
+        sendLog?.('INFO', `[Sync] Удалён устаревший мод: ${d.name}`);
+      } catch {}
+    }
+  }
+  if (removedFiles.length > 0) {
+    writeSourcesManifest(instanceDir, manifest);
+  }
+  return { ok: true, removedCount: removedFiles.length, removedFiles };
+}
+
+function nbtWriteString(str) {
+  const b = Buffer.from(String(str || ''), 'utf8');
+  const len = Buffer.alloc(2);
+  len.writeUInt16BE(Math.min(65535, b.length), 0);
+  return Buffer.concat([len, b.slice(0, 65535)]);
+}
+
+function nbtReadExistingServers(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4 || buf.length > 4 * 1024 * 1024) {
+    throw new Error('servers.dat size out of bounds');
+  }
+  let off = 0;
+  let nodes = 0;
+  const MAX_NODES = 20000;
+  const MAX_DEPTH = 16;
+  const ensure = (n) => { if (off + n > buf.length) throw new Error('EOF'); };
+  const bumpNode = () => {
+    nodes += 1;
+    if (nodes > MAX_NODES) throw new Error('NBT node limit exceeded');
+  };
+  const readU16 = () => { ensure(2); const v = buf.readUInt16BE(off); off += 2; return v; };
+  const readI32 = () => { ensure(4); const v = buf.readInt32BE(off); off += 4; return v; };
+  const readStr = () => {
+    const l = readU16();
+    ensure(l);
+    const s = buf.toString('utf8', off, off + l);
+    off += l;
+    return s;
+  };
+  const readPayload = (type, depth) => {
+    if (depth > MAX_DEPTH) throw new Error('NBT depth limit exceeded');
+    bumpNode();
+    if (type === 1) { ensure(1); const v = buf.readInt8(off); off += 1; return v; }
+    if (type === 2) { ensure(2); const v = buf.readInt16BE(off); off += 2; return v; }
+    if (type === 3) { return readI32(); }
+    if (type === 4) { ensure(8); const v = buf.readBigInt64BE(off); off += 8; return v; }
+    if (type === 5) { ensure(4); const v = buf.readFloatBE(off); off += 4; return v; }
+    if (type === 6) { ensure(8); const v = buf.readDoubleBE(off); off += 8; return v; }
+    if (type === 7) { const l = readI32(); if (l < 0 || l > 2000000) throw new Error('bad byte[]'); ensure(l); off += l; return null; }
+    if (type === 8) { return readStr(); }
+    if (type === 9) {
+      ensure(1);
+      const et = buf.readUInt8(off); off += 1;
+      const cnt = readI32();
+      if (cnt < 0 || cnt > 2000) throw new Error('bad list');
+      const arr = [];
+      for (let i = 0; i < cnt; i += 1) arr.push(readPayload(et, depth + 1));
+      return arr;
+    }
+    if (type === 10) {
+      const obj = Object.create(null);
+      let closed = false;
+      for (let guard = 0; guard < 2000; guard += 1) {
+        ensure(1);
+        const t = buf.readUInt8(off); off += 1;
+        if (t === 0) {
+          closed = true;
+          break;
+        }
+        const k = readStr();
+        obj[k] = readPayload(t, depth + 1);
+      }
+      if (!closed) throw new Error('NBT compound entry limit exceeded');
+      return obj;
+    }
+    if (type === 11) { const l = readI32(); if (l < 0 || l > 500000) throw new Error('bad int[]'); ensure(l * 4); off += l * 4; return null; }
+    if (type === 12) { const l = readI32(); if (l < 0 || l > 500000) throw new Error('bad long[]'); ensure(l * 8); off += l * 8; return null; }
+    throw new Error(`bad tag ${type}`);
+  };
+  const rootType = buf.readUInt8(off); off += 1;
+  if (rootType !== 10) throw new Error('Invalid servers.dat root tag');
+  readStr(); // root name
+  const root = readPayload(10, 0);
+  if (!Array.isArray(root?.servers)) return [];
+  return root.servers
+    .filter((s) => s && typeof s.ip === 'string' && s.ip.trim())
+    .map((s) => ({
+      name: typeof s.name === 'string' && s.name.trim() ? s.name.trim() : s.ip.trim(),
+      ip: s.ip.trim(),
+      ...(typeof s.icon === 'string' && s.icon ? { icon: s.icon } : {}),
+      ...(typeof s.acceptTextures === 'number' ? { acceptTextures: s.acceptTextures } : {}),
+      ...(typeof s.hidden === 'number' ? { hidden: s.hidden } : {})
+    }));
+}
+
+function upsertServerInServersDat(instanceDir, { name, ip } = {}) {
+  const cleanIp = String(ip || '').replace(/[\r\n\0]+/g, '').trim().slice(0, 180);
+  if (!instanceDir || typeof instanceDir !== 'string' || /^(?:\\\\|\/\/)/.test(instanceDir.trim()) || !cleanIp) {
+    return { ok: false, error: 'Invalid server ip or instanceDir' };
+  }
+  const cleanName = String(name || cleanIp).replace(/[\r\n\0]+/g, '').trim().slice(0, 64) || cleanIp;
+  let tmpPath = '';
+  try {
+    const resolvedDir = path.resolve(instanceDir);
+    fs.mkdirSync(resolvedDir, { recursive: true });
+    const datPath = path.join(resolvedDir, 'servers.dat');
+    let existing = [];
+    if (fs.existsSync(datPath)) {
+      try {
+        const st = fs.statSync(datPath);
+        if (!st.isFile() || st.size > 4 * 1024 * 1024) {
+          return { ok: false, error: 'servers.dat parse failed: file too large' };
+        }
+        existing = nbtReadExistingServers(fs.readFileSync(datPath));
+      } catch (parseErr) {
+        return { ok: false, error: `servers.dat parse failed: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}` };
+      }
+    }
+    const lowIp = cleanIp.toLowerCase();
+    const prevMatch = existing.find((s) => s.ip.toLowerCase() === lowIp);
+    const merged = [
+      {
+        name: cleanName,
+        ip: cleanIp,
+        acceptTextures: prevMatch?.acceptTextures ?? 1,
+        ...(prevMatch?.icon ? { icon: prevMatch.icon } : {})
+      },
+      ...existing.filter((s) => s.ip.toLowerCase() !== lowIp)
+    ].slice(0, 200);
+
+    const chunks = [
+      Buffer.from([0x0a, 0x00, 0x00]), // TAG_Compound ""
+      Buffer.from([0x09]),
+      nbtWriteString('servers'),
+      Buffer.from([0x0a]) // list element type TAG_Compound
+    ];
+    const cntBuf = Buffer.alloc(4);
+    cntBuf.writeInt32BE(merged.length, 0);
+    chunks.push(cntBuf);
+    for (const s of merged) {
+      chunks.push(Buffer.from([0x08]), nbtWriteString('name'), nbtWriteString(s.name));
+      chunks.push(Buffer.from([0x08]), nbtWriteString('ip'), nbtWriteString(s.ip));
+      if (s.icon) {
+        chunks.push(Buffer.from([0x08]), nbtWriteString('icon'), nbtWriteString(s.icon));
+      }
+      if (typeof s.acceptTextures === 'number') {
+        chunks.push(Buffer.from([0x01]), nbtWriteString('acceptTextures'), Buffer.from([s.acceptTextures ? 1 : 0]));
+      }
+      if (typeof s.hidden === 'number') {
+        chunks.push(Buffer.from([0x01]), nbtWriteString('hidden'), Buffer.from([s.hidden ? 1 : 0]));
+      }
+      chunks.push(Buffer.from([0x00]));
+    }
+    chunks.push(Buffer.from([0x00]));
+    const outBuf = Buffer.concat(chunks);
+    tmpPath = path.join(resolvedDir, `servers.dat.${crypto.randomUUID()}.tmp`);
+    fs.writeFileSync(tmpPath, outBuf);
+    fs.renameSync(tmpPath, datPath);
+    tmpPath = '';
+    return { ok: true, count: merged.length, ip: cleanIp };
+  } catch (err) {
+    if (tmpPath) {
+      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    }
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function ensureModDependencies({ instanceDir, mcVersion, loader, extraConfigPath = null, sendLog = null, maxWaves = 5, initialCfDeps = [] } = {}) {
   const cleanLoader = String(loader || '').trim().toLowerCase();
   if (!instanceDir || !['fabric', 'quilt', 'forge', 'neoforge'].includes(cleanLoader)) {
@@ -3628,6 +3999,7 @@ async function ensureModDependencies({ instanceDir, mcVersion, loader, extraConf
   }
   const modsDir = path.join(instanceDir, 'mods');
   if (!fs.existsSync(modsDir)) return { ok: true, installedDeps: [], checkedCount: 0 };
+  deduplicateInstanceMods(instanceDir, { sendLog });
 
   const installedDeps = [];
   const visitedProjects = new Set();
@@ -3787,6 +4159,7 @@ async function ensureModDependencies({ instanceDir, mcVersion, loader, extraConf
     if (installedDeps.length === addedThisWave) break; // Converged — no new deps downloaded
   }
 
+  deduplicateInstanceMods(instanceDir, { sendLog });
   return { ok: true, installedDeps, checkedCount: totalChecked };
 }
 
@@ -4474,30 +4847,60 @@ function isSyncableOptionLine(line) {
   return SYNCABLE_OPTION_PREFIXES.some((p) => line.startsWith(p));
 }
 
-function syncGameOptionsAcrossInstances({ gameDir, sourceInstanceDir }) {
+function syncGameOptionsAcrossInstances({ gameDir, sourceInstanceDir, targetInstanceDir }) {
   if (!gameDir) return { ok: false, updatedCount: 0 };
   const sharedPath = path.join(gameDir, 'reit-shared-options.txt');
   const instancesRoot = path.join(gameDir, 'instances');
   const syncedMap = new Map();
 
-  if (fs.existsSync(sharedPath)) {
-    for (const raw of fs.readFileSync(sharedPath, 'utf8').split(/\r?\n/)) {
-      if (isSyncableOptionLine(raw)) {
-        const idx = raw.indexOf(':');
-        if (idx > 0) syncedMap.set(raw.slice(0, idx + 1), raw);
-      }
-    }
-  }
-
-  if (sourceInstanceDir) {
-    const srcOpts = path.join(sourceInstanceDir, 'options.txt');
-    if (fs.existsSync(srcOpts)) {
-      for (const raw of fs.readFileSync(srcOpts, 'utf8').split(/\r?\n/)) {
+  const loadSyncableFile = (filePath) => {
+    try {
+      if (!filePath || !fs.existsSync(filePath)) return 0;
+      let added = 0;
+      for (const raw of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
         if (isSyncableOptionLine(raw)) {
           const idx = raw.indexOf(':');
-          if (idx > 0) syncedMap.set(raw.slice(0, idx + 1), raw);
+          if (idx > 0) {
+            syncedMap.set(raw.slice(0, idx + 1), raw);
+            added += 1;
+          }
         }
       }
+      return added;
+    } catch {
+      return 0;
+    }
+  };
+
+  loadSyncableFile(sharedPath);
+  if (sourceInstanceDir) {
+    loadSyncableFile(path.join(sourceInstanceDir, 'options.txt'));
+  }
+
+  // If shared options are still empty, auto-seed from the newest instance options.txt or OS default .minecraft/options.txt
+  if (syncedMap.size === 0) {
+    const candidates = [];
+    if (fs.existsSync(instancesRoot)) {
+      for (const dir of fs.readdirSync(instancesRoot, { withFileTypes: true })) {
+        if (!dir.isDirectory()) continue;
+        const p = path.join(instancesRoot, dir.name, 'options.txt');
+        if (fs.existsSync(p)) {
+          try { candidates.push({ path: p, mtime: fs.statSync(p).mtimeMs || 0 }); } catch {}
+        }
+      }
+      candidates.sort((a, b) => b.mtime - a.mtime);
+    }
+    for (const c of candidates) {
+      if (loadSyncableFile(c.path) > 0) break;
+    }
+    if (syncedMap.size === 0) {
+      const osDefaultMc =
+        process.platform === 'win32'
+          ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), '.minecraft', 'options.txt')
+          : process.platform === 'darwin'
+            ? path.join(os.homedir(), 'Library', 'Application Support', 'minecraft', 'options.txt')
+            : path.join(os.homedir(), '.minecraft', 'options.txt');
+      loadSyncableFile(osDefaultMc);
     }
   }
 
@@ -4505,34 +4908,49 @@ function syncGameOptionsAcrossInstances({ gameDir, sourceInstanceDir }) {
   fs.mkdirSync(gameDir, { recursive: true });
   fs.writeFileSync(sharedPath, Array.from(syncedMap.values()).join('\n') + '\n', 'utf8');
 
+  const applyToInstance = (instDir) => {
+    fs.mkdirSync(instDir, { recursive: true });
+    const optFile = path.join(instDir, 'options.txt');
+    const existingLines = fs.existsSync(optFile)
+      ? fs.readFileSync(optFile, 'utf8').split(/\r?\n/).filter((l) => l.trim().length > 0)
+      : [];
+    const resultMap = new Map();
+    const nonSyncLines = [];
+    for (const l of existingLines) {
+      if (isSyncableOptionLine(l)) {
+        const idx = l.indexOf(':');
+        if (idx > 0) resultMap.set(l.slice(0, idx + 1), l);
+      } else {
+        nonSyncLines.push(l);
+      }
+    }
+    for (const [k, v] of syncedMap.entries()) {
+      resultMap.set(k, v);
+    }
+    fs.writeFileSync(
+      optFile,
+      [...nonSyncLines, ...Array.from(resultMap.values())].join('\n') + '\n',
+      'utf8'
+    );
+  };
+
   let updatedCount = 0;
+  const touched = new Set();
+  if (targetInstanceDir) {
+    const resolvedTarget = path.resolve(targetInstanceDir);
+    if (!sourceInstanceDir || resolvedTarget !== path.resolve(sourceInstanceDir)) {
+      applyToInstance(resolvedTarget);
+      touched.add(resolvedTarget);
+      updatedCount += 1;
+    }
+  }
   if (fs.existsSync(instancesRoot)) {
     for (const dir of fs.readdirSync(instancesRoot, { withFileTypes: true })) {
       if (!dir.isDirectory()) continue;
-      const instDir = path.join(instancesRoot, dir.name);
-      if (sourceInstanceDir && path.resolve(instDir) === path.resolve(sourceInstanceDir)) continue;
-      const optFile = path.join(instDir, 'options.txt');
-      const existingLines = fs.existsSync(optFile)
-        ? fs.readFileSync(optFile, 'utf8').split(/\r?\n/).filter((l) => l.trim().length > 0)
-        : [];
-      const resultMap = new Map();
-      const nonSyncLines = [];
-      for (const l of existingLines) {
-        if (isSyncableOptionLine(l)) {
-          const idx = l.indexOf(':');
-          if (idx > 0) resultMap.set(l.slice(0, idx + 1), l);
-        } else {
-          nonSyncLines.push(l);
-        }
-      }
-      for (const [k, v] of syncedMap.entries()) {
-        resultMap.set(k, v);
-      }
-      fs.writeFileSync(
-        optFile,
-        [...nonSyncLines, ...Array.from(resultMap.values())].join('\n') + '\n',
-        'utf8'
-      );
+      const instDir = path.resolve(path.join(instancesRoot, dir.name));
+      if (touched.has(instDir)) continue;
+      if (sourceInstanceDir && instDir === path.resolve(sourceInstanceDir)) continue;
+      applyToInstance(instDir);
       updatedCount += 1;
     }
   }
@@ -5534,5 +5952,8 @@ module.exports = {
   boostInstanceFps,
   installPvpPackToInstance,
   diagnoseCrashLogs,
-  syncGameOptionsAcrossInstances
+  syncGameOptionsAcrossInstances,
+  deduplicateInstanceMods,
+  reconcileInstanceMods,
+  upsertServerInServersDat
 };

@@ -436,8 +436,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         bedrockMode,
         customExePath: bedrockMode === 'custom' ? bedrockCustomExe.trim() : undefined,
         ramMb: 4096,
-        width: 1920,
-        height: 1080,
+        width: 1280,
+        height: 720,
         jvmArgs: ''
       });
       setNewName('');
@@ -455,8 +455,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       loader: finalLoader,
       loaderVersion: finalLoader === 'vanilla' ? undefined : selectedLoaderVersion || undefined,
       ramMb: newRamMb,
-      width: 1920,
-      height: 1080,
+      width: 1280,
+      height: 720,
       jvmArgs: ''
     });
     setNewName('');
@@ -488,8 +488,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             loader: res.loader || 'forge',
             loaderVersion: res.loaderVersion || undefined,
             ramMb: 4096,
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             jvmArgs: ''
           },
           instanceId
@@ -516,8 +516,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           loader: res.loader,
           loaderVersion: res.loaderVersion || undefined,
           ramMb: 4096,
-          width: 1920,
-          height: 1080,
+          width: 1280,
+          height: 720,
           jvmArgs: ''
         },
         instanceId
@@ -561,8 +561,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           loader: res.loader || 'vanilla',
           loaderVersion: res.loaderVersion || undefined,
           ramMb: 4096,
-          width: 1920,
-          height: 1080,
+          width: 1280,
+          height: 720,
           jvmArgs: ''
         },
         instanceId
@@ -597,8 +597,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           loader: res.loader || 'vanilla',
           ...(res.loaderVersion ? { loaderVersion: res.loaderVersion } : {}),
           ramMb: 4096,
-          width: 1920,
-          height: 1080,
+          width: 1280,
+          height: 720,
           jvmArgs: ''
         },
         instanceId
