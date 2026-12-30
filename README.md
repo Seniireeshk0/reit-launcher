@@ -1,10 +1,12 @@
 <div align="center">
+  <p>🌐 **English** · [Русский](docs/readme/README.ru.md) · [Українська](docs/readme/README.uk.md) · [Deutsch](docs/readme/README.de.md) · [Polski](docs/readme/README.pl.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [Türkçe](docs/readme/README.tr.md) · [Português](docs/readme/README.pt.md) · [中文](docs/readme/README.zh.md)</p>
+
   <img src="docs/screenshots/reit-icon.png" width="88" height="88" alt="Reit Launcher logo" />
   <h1>Reit Launcher</h1>
-  <p><strong>Desktop Minecraft launcher for Java Edition, Horizon Rust, and Bedrock Edition.</strong><br />Auto-resolved modpacks, local servers with Ree Connect, a 3D skin studio, and end-to-end encrypted chats.</p>
+  <p><strong>Desktop Minecraft launcher for Java Edition, Horizon Rust, and Bedrock Edition.</strong><br />Classic, Material 3 Expressive & Apple Liquid Glass UI, auto-resolved modpacks, local servers with Ree Connect, a 3D skin studio, and end-to-end encrypted chats with stickers & media.</p>
 
   <p>
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release Beta" /></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-1.1.8%20Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release 1.1.8 Beta" /></a>
     <a href="https://reitbyree.pages.dev/"><img src="https://img.shields.io/badge/website-live-7732eb?style=flat-square&labelColor=0b0b0f" alt="Website" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%207--11%20%7C%20Linux%20x86__64-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Platforms" />
     <img src="https://img.shields.io/badge/Electron-35%20%2F%2022%20Lite-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Electron" />
@@ -15,7 +17,7 @@
   <p>
     <a href="https://reitbyree.pages.dev/"><strong>Website</strong></a>
     ·
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Download Beta</strong></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Download 1.1.8 Beta</strong></a>
     ·
     <a href="https://github.com/Seniireeshk0/reit-launcher/issues"><strong>Report a Bug</strong></a>
   </p>
@@ -24,32 +26,33 @@
 <br />
 
 <p align="center">
-  <img src="docs/screenshots/shot-home.png" alt="Reit Launcher home screen" width="100%" />
+  <img src="docs/screenshots/shot-home.png" alt="Reit Launcher home screen (English)" width="100%" />
 </p>
 
-## Download (Beta)
+## Download (1.1.8 Beta)
 
 Pick the package for your platform from the [**Latest Release**](https://github.com/Seniireeshk0/reit-launcher/releases/latest):
 
 | Platform | Format | Notes | Size | File |
 | :--- | :--- | :--- | ---: | :--- |
-| **Windows 10 / 11** | Setup `.exe` | x64, custom WPF installer (recommended) | 123.7 MB | [`ReitLauncher-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-Setup.exe) |
-| **Windows 7–11 Lite** | Setup `.exe` | x64, lightweight Electron 22 build | 102.8 MB | [`ReitLite-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLite-Setup.exe) |
-| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` before run) | 112.9 MB | [`ReitLauncher-2.2.0-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.AppImage) |
-| **Debian / Ubuntu** | `.deb` | amd64, native package | 89.5 MB | [`ReitLauncher-2.2.0-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-amd64.deb) |
-| **Linux Flatpak** | `.flatpak` | x86_64, sandboxed bundle | 80.9 MB | [`ReitLauncher-2.2.0-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x86_64.flatpak) |
-| **Linux Archive** | `.tar.gz` | x64, manual unpack | 113.9 MB | [`ReitLauncher-2.2.0-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-2.2.0-linux-x64.tar.gz) |
+| **Windows 10 / 11** | Setup `.exe` | x64, custom WPF installer (recommended) | 127.9 MB | [`ReitLauncher-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-Setup.exe) |
+| **Windows 7–11 Lite** | Setup `.exe` | x64, lightweight Electron 22 build | 106.9 MB | [`ReitLite-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLite-Setup.exe) |
+| **Linux Flatpak** | `.flatpak` | x86_64, sandboxed bundle (recommended for Linux) | 84.0 MB | [`ReitLauncher-1.1.0-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.1.0-linux-x86_64.flatpak) |
+| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` before run) | 116.3 MB | [`ReitLauncher-1.1.0-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.1.0-linux-x86_64.AppImage) |
+| **Debian / Ubuntu** | `.deb` | amd64, native Debian / Ubuntu package | 92.6 MB | [`ReitLauncher-1.1.0-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.1.0-linux-amd64.deb) |
+| **Linux Archive** | `.tar.gz` | x64, manual unpack | 117.3 MB | [`ReitLauncher-1.1.0-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.1.0-linux-x64.tar.gz) |
 
 Checksums (`SHA-256`) are listed on the [website](https://reitbyree.pages.dev/#download) and in the release notes.
 
 ## Features
 
-- **Three engines in one window** — Java Edition (1.0 to latest snapshots with automatic Adoptium Java 8 / 17 / 21), native **Horizon Rust** client, and **Bedrock Edition** launching on Windows.
-- **Mods & auto-dependencies** — Unified Modrinth + CurseForge search with automatic description translation, dependency resolution (including for JARs dropped in manually), **Boost FPS** optimization preset, and pre-launch profile repair.
-- **Servers & Ree Connect** — Run Paper, Purpur, Fabric, Forge, NeoForge, or Vanilla locally. SkinsRestorer is auto-provisioned, client modpacks generate in one click, and **Ree Connect** opens a public address via Pinggy or Playit.gg without router port forwarding.
+- **Three engines in one window** — Java Edition (1.0 to latest snapshots with automatic Adoptium Java 8 / 17 / 21 / 25 stored on your chosen install drive), native **Horizon Rust** client, and **Bedrock Edition** launching on Windows.
+- **Three handcrafted UI styles** — Switch anytime between **Classic**, **Material 3 Expressive**, and **Apple Liquid Glass** (full GPU 60–144 FPS) with AMOLED, Graphite, Gray, and White themes plus custom accent colors.
+- **Mods & auto-dependencies** — Unified Modrinth + CurseForge search with automatic description translation, dependency resolution (including manually dropped JARs), **Boost FPS** preset, and pre-launch profile repair.
+- **Servers & Ree Connect** — Run Paper, Purpur, Fabric, Forge, NeoForge, or Vanilla locally. SkinsRestorer is auto-provisioned and upgraded, client modpacks generate in one click, and **Ree Connect** (Playit.gg) opens a public address without router port forwarding.
 - **3D skin & cape studio** — Local library of skins and capes, 3D preview, and seamless switching across Microsoft, Ely.by, and offline profiles with a built-in skin proxy.
-- **Ree ID, friends & privacy** — End-to-end encrypted direct messages using device keys, standalone pop-out message and call windows, OS-protected local credentials, and hidden Google Drive `appData` backups without access to your personal Drive files.
-- **Languages** — Full interface in **Russian**, **Ukrainian**, and **English**.
+- **Ree ID, E2EE chats & calls** — End-to-end encrypted direct messages (ECDH P-256 + AES-256-GCM + ECDSA) with fullscreen image/GIF lightbox, custom & built-in stickers, video/audio/file transfer with live progress & ETA, standalone style-matched call/DM overlays, and low-RAM Rust background host (`reit-bg-host`).
+- **10 Languages** — Full interface in English, Russian, Ukrainian, German, Polish, Spanish, French, Turkish, Portuguese, and Chinese.
 
 <table>
   <tr>
@@ -85,7 +88,7 @@ npm run dev
 
 ```bash
 # Windows (installer)
-npm run pack:exe
+npm run build:win
 
 # Linux (.AppImage, .deb, .tar.gz)
 npm run build:linux
