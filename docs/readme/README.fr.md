@@ -6,7 +6,7 @@
   <p><strong>Launcher Minecraft de bureau pour Java Edition, Horizon Rust et Bedrock Edition.</strong><br />Styles Classic, Material 3 Expressive et Apple Liquid Glass, gestion automatique des dépendances de mods, serveurs locaux avec Ree Connect, studio 3D de skins et chats chiffrés E2EE.</p>
 
   <p>
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-1.3.4%20Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release 1.3.4 Beta" /></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-1.3.5%20Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release 1.3.5 Beta" /></a>
     <a href="https://reitbyree.pages.dev/"><img src="https://img.shields.io/badge/website-live-7732eb?style=flat-square&labelColor=0b0b0f" alt="Website" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%207--11%20%7C%20Linux%20x86__64-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Platforms" />
     <img src="https://img.shields.io/badge/Electron-35%20%2F%2022%20Lite-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Electron" />
@@ -17,7 +17,7 @@
   <p>
     <a href="https://reitbyree.pages.dev/"><strong>Site web</strong></a>
     ·
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Télécharger 1.3.4 Beta</strong></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Télécharger 1.3.5 Beta</strong></a>
     ·
     <a href="https://github.com/Seniireeshk0/reit-launcher/issues"><strong>Signaler un bug</strong></a>
   </p>
@@ -29,7 +29,7 @@
   <img src="../../docs/screenshots/shot-home.png" alt="Reit Launcher home screen (English)" width="100%" />
 </p>
 
-## Télécharger (1.3.4 Beta)
+## Télécharger (1.3.5 Beta)
 
 Choisissez le paquet pour votre système dans la [**Dernière version**](https://github.com/Seniireeshk0/reit-launcher/releases/latest) :
 
@@ -37,10 +37,10 @@ Choisissez le paquet pour votre système dans la [**Dernière version**](https:/
 | :--- | :--- | :--- | ---: | :--- |
 | **Windows 10 / 11** | Setup `.exe` | x64, installeur WPF personnalisé (recommandé) | 127.9 MB | [`ReitLauncher-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-Setup.exe) |
 | **Windows 7–11 Lite** | Setup `.exe` | x64, version légère Electron 22 | 106.9 MB | [`ReitLite-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLite-Setup.exe) |
-| **Linux Flatpak** | `.flatpak` | x86_64, paquet isolé (recommandé pour Linux) | 84.0 MB | [`ReitLauncher-1.3.4-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x86_64.flatpak) |
-| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` avant lancement) | 116.3 MB | [`ReitLauncher-1.3.4-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x86_64.AppImage) |
-| **Debian / Ubuntu** | `.deb` | amd64, paquet natif Debian / Ubuntu | 92.6 MB | [`ReitLauncher-1.3.4-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-amd64.deb) |
-| **Linux Archive** | `.tar.gz` | x64, extraction manuelle | 117.3 MB | [`ReitLauncher-1.3.4-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x64.tar.gz) |
+| **Linux Flatpak** | `.flatpak` | x86_64, paquet isolé (recommandé pour Linux) | 84.0 MB | [`ReitLauncher-1.3.5-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x86_64.flatpak) |
+| **Linux AppImage** | `.AppImage` | x86_64, portable (`chmod +x` avant lancement) | 116.3 MB | [`ReitLauncher-1.3.5-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x86_64.AppImage) |
+| **Debian / Ubuntu** | `.deb` | amd64, paquet natif Debian / Ubuntu | 92.6 MB | [`ReitLauncher-1.3.5-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-amd64.deb) |
+| **Linux Archive** | `.tar.gz` | x64, extraction manuelle | 117.3 MB | [`ReitLauncher-1.3.5-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x64.tar.gz) |
 
 Les empreintes `SHA-256` sont publiées sur le [site web](https://reitbyree.pages.dev/#download) et dans les notes de version.
 
