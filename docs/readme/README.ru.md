@@ -6,7 +6,7 @@
   <p><strong>Десктопный лаунчер Minecraft для Java Edition, Horizon Rust и Bedrock Edition.</strong><br />Стили Classic, Material 3 Expressive и Apple Liquid Glass, автоподбор зависимостей модов, локальные серверы с Ree Connect, 3D-студия скинов и E2EE-чаты со стикерами и медиа.</p>
 
   <p>
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-1.3.4%20Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release 1.3.4 Beta" /></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><img src="https://img.shields.io/badge/release-1.3.5%20Beta-8ace00?style=flat-square&labelColor=0b0b0f" alt="Release 1.3.5 Beta" /></a>
     <a href="https://reitbyree.pages.dev/"><img src="https://img.shields.io/badge/website-live-7732eb?style=flat-square&labelColor=0b0b0f" alt="Website" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%207--11%20%7C%20Linux%20x86__64-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Platforms" />
     <img src="https://img.shields.io/badge/Electron-35%20%2F%2022%20Lite-1b1b22?style=flat-square&labelColor=0b0b0f" alt="Electron" />
@@ -17,7 +17,7 @@
   <p>
     <a href="https://reitbyree.pages.dev/"><strong>Сайт</strong></a>
     ·
-    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Скачать 1.3.4 Beta</strong></a>
+    <a href="https://github.com/Seniireeshk0/reit-launcher/releases/latest"><strong>Скачать 1.3.5 Beta</strong></a>
     ·
     <a href="https://github.com/Seniireeshk0/reit-launcher/issues"><strong>Сообщить о баге</strong></a>
   </p>
@@ -29,7 +29,7 @@
   <img src="../../docs/screenshots/shot-home.png" alt="Reit Launcher home screen (English)" width="100%" />
 </p>
 
-## Скачать (1.3.4 Beta)
+## Скачать (1.3.5 Beta)
 
 Выберите сборку для вашей ОС из [**Последнего релиза**](https://github.com/Seniireeshk0/reit-launcher/releases/latest):
 
@@ -37,10 +37,10 @@
 | :--- | :--- | :--- | ---: | :--- |
 | **Windows 10 / 11** | Setup `.exe` | x64, фирменный WPF-установщик (рекомендуется) | 127.9 MB | [`ReitLauncher-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-Setup.exe) |
 | **Windows 7–11 Lite** | Setup `.exe` | x64, облегчённая сборка Electron 22 | 106.9 MB | [`ReitLite-Setup.exe`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLite-Setup.exe) |
-| **Linux Flatpak** | `.flatpak` | x86_64, изолированный пакет (рекомендуется для Linux) | 84.0 MB | [`ReitLauncher-1.3.4-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x86_64.flatpak) |
-| **Linux AppImage** | `.AppImage` | x86_64, портативный (`chmod +x` перед запуском) | 116.3 MB | [`ReitLauncher-1.3.4-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x86_64.AppImage) |
-| **Debian / Ubuntu** | `.deb` | amd64, нативный пакет для Debian / Ubuntu | 92.6 MB | [`ReitLauncher-1.3.4-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-amd64.deb) |
-| **Linux Archive** | `.tar.gz` | x64, ручная распаковка | 117.3 MB | [`ReitLauncher-1.3.4-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.4-linux-x64.tar.gz) |
+| **Linux Flatpak** | `.flatpak` | x86_64, изолированный пакет (рекомендуется для Linux) | 84.0 MB | [`ReitLauncher-1.3.5-linux-x86_64.flatpak`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x86_64.flatpak) |
+| **Linux AppImage** | `.AppImage` | x86_64, портативный (`chmod +x` перед запуском) | 116.3 MB | [`ReitLauncher-1.3.5-linux-x86_64.AppImage`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x86_64.AppImage) |
+| **Debian / Ubuntu** | `.deb` | amd64, нативный пакет для Debian / Ubuntu | 92.6 MB | [`ReitLauncher-1.3.5-linux-amd64.deb`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-amd64.deb) |
+| **Linux Archive** | `.tar.gz` | x64, ручная распаковка | 117.3 MB | [`ReitLauncher-1.3.5-linux-x64.tar.gz`](https://github.com/Seniireeshk0/reit-launcher/releases/latest/download/ReitLauncher-1.3.5-linux-x64.tar.gz) |
 
 Контрольные суммы (`SHA-256`) доступны на [сайте](https://reitbyree.pages.dev/#download) и в описании релиза.
 
